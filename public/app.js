@@ -17,6 +17,7 @@
   const shareBtn = $("share-btn");
   const callStatusDot = $("call-status-dot");
   const callStatusText = $("call-status-text");
+  const latencyBadge = $("latency-badge");
   const callTimerEl = $("call-timer");
   const unlockAudioBtn = $("unlock-audio-btn");
   const resumeMicBtn = $("resume-mic-btn");
@@ -158,10 +159,12 @@
     unlockAudioBtn.classList.add("hidden");
   }
 
-  // Opus SDP optimization for voice-only low battery & low bandwidth
+  // Opus SDP optimization for ultra-low-latency voice (disables DTX/FEC lookahead bloat)
   function optimizeVoiceSdp(sdp) {
     if (!sdp) return sdp;
-    const lines = sdp.split("\r\n");
+    const lines = sdp.split("\r\n").filter(
+      (line) => !/^a=(ptime|maxptime):/i.test(line)
+    );
     let opusPt = null;
 
     for (const line of lines) {
@@ -174,37 +177,83 @@
     if (!opusPt) return sdp;
 
     const desiredParams = [
-      ["usedtx", "1"],
-      ["useinbandfec", "1"],
+      ["minptime", "10"],
+      ["usedtx", "0"],
+      ["useinbandfec", "0"],
       ["stereo", "0"],
       ["sprop-stereo", "0"],
-      ["maxaveragebitrate", "28000"],
+      ["maxaveragebitrate", "36000"],
     ];
 
     const fmtpPrefix = `a=fmtp:${opusPt} `;
-    let foundFmtp = false;
+    let fmtpIdx = -1;
 
-    const updated = lines.map((line) => {
+    const updated = lines.map((line, idx) => {
       if (!line.startsWith(fmtpPrefix)) return line;
-      foundFmtp = true;
-      let existing = line.slice(fmtpPrefix.length);
-      for (const [k, v] of desiredParams) {
-        if (!new RegExp(`(^|;\\s*)${k}=`, "i").test(existing)) {
-          existing += (existing.endsWith(";") || existing === "" ? "" : ";") + `${k}=${v}`;
+      fmtpIdx = idx;
+      const parts = line
+        .slice(fmtpPrefix.length)
+        .split(";")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const paramMap = new Map();
+      for (const p of parts) {
+        const eq = p.indexOf("=");
+        if (eq !== -1) {
+          paramMap.set(p.slice(0, eq).trim().toLowerCase(), p.slice(eq + 1).trim());
         }
       }
-      return fmtpPrefix + existing;
+      for (const [k, v] of desiredParams) {
+        paramMap.set(k, v);
+      }
+      const rebuilt = Array.from(paramMap.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join(";");
+      return fmtpPrefix + rebuilt;
     });
 
-    if (!foundFmtp) {
+    if (fmtpIdx === -1) {
       const rtpmapIdx = updated.findIndex((l) => l.startsWith(`a=rtpmap:${opusPt} `));
       if (rtpmapIdx !== -1) {
         const paramStr = desiredParams.map(([k, v]) => `${k}=${v}`).join(";");
         updated.splice(rtpmapIdx + 1, 0, `${fmtpPrefix}${paramStr}`);
+        fmtpIdx = rtpmapIdx + 1;
       }
     }
 
+    if (fmtpIdx !== -1) {
+      updated.splice(fmtpIdx + 1, 0, "a=ptime:20", "a=maxptime:20");
+    }
+
     return updated.join("\r\n");
+  }
+
+  function applyLowLatencyReceiver(receiver) {
+    if (!receiver) return;
+    try {
+      if ("jitterBufferTarget" in receiver) {
+        receiver.jitterBufferTarget = 10; // ms (W3C standard)
+      }
+    } catch (_) {}
+    try {
+      if ("playoutDelayHint" in receiver) {
+        receiver.playoutDelayHint = 0.01; // seconds (Chrome/Safari)
+      }
+    } catch (_) {}
+  }
+
+  function applyLowLatencySender(sender) {
+    if (!sender || typeof sender.getParameters !== "function") return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      params.encodings[0].priority = "high";
+      params.encodings[0].networkPriority = "high";
+      params.encodings[0].maxBitrate = 40000;
+      sender.setParameters(params).catch(() => {});
+    } catch (_) {}
   }
 
   // Hardware microphone lifecycle:
@@ -264,6 +313,7 @@
           noiseSuppression: true,
           autoGainControl: true,
           channelCount: 1,
+          latency: 0.01,
         },
       })
       .then((stream) => {
@@ -308,6 +358,7 @@
           noiseSuppression: true,
           autoGainControl: true,
           channelCount: 1,
+          latency: 0.01,
         },
       });
       // Immediately release hardware mic until another peer is actually in the room
@@ -437,6 +488,7 @@
     clearInterval(callTimerInterval);
     callTimerInterval = null;
     callTimerEl.classList.add("hidden");
+    latencyBadge.classList.add("hidden");
   }
 
   // Render participant cards
@@ -511,6 +563,8 @@
 
       let changed = false;
       let checkedSelf = false;
+      let bestRttMs = null;
+      let bestJbMs = null;
 
       for (const peer of peers.values()) {
         if (!peer.pc || peer.pc.connectionState !== "connected") continue;
@@ -522,6 +576,27 @@
               if (typeof report.audioLevel === "number") {
                 remoteLevel = Math.max(remoteLevel, report.audioLevel);
               }
+              if (
+                typeof report.jitterBufferDelay === "number" &&
+                typeof report.jitterBufferEmittedCount === "number"
+              ) {
+                const dDelay = report.jitterBufferDelay - (peer.prevJbDelay || 0);
+                const dCount = report.jitterBufferEmittedCount - (peer.prevJbCount || 0);
+                peer.prevJbDelay = report.jitterBufferDelay;
+                peer.prevJbCount = report.jitterBufferEmittedCount;
+                if (dCount > 0 && dDelay >= 0) {
+                  const jb = Math.round((dDelay / dCount) * 1000);
+                  bestJbMs = bestJbMs === null ? jb : Math.max(bestJbMs, jb);
+                }
+              }
+            } else if (
+              report.type === "candidate-pair" &&
+              report.state === "succeeded" &&
+              (report.nominated || report.selected) &&
+              typeof report.currentRoundTripTime === "number"
+            ) {
+              const rtt = Math.round(report.currentRoundTripTime * 1000);
+              bestRttMs = bestRttMs === null ? rtt : Math.max(bestRttMs, rtt);
             } else if (!checkedSelf && report.type === "media-source" && report.kind === "audio") {
               const speakingNow = (report.audioLevel || 0) > 0.03;
               if (speakingNow !== selfSpeaking) {
@@ -537,6 +612,14 @@
             changed = true;
           }
         } catch (_) {}
+      }
+
+      if (bestRttMs !== null || bestJbMs !== null) {
+        const parts = [];
+        if (bestRttMs !== null) parts.push(`Ping ${bestRttMs}ms`);
+        if (bestJbMs !== null) parts.push(`Đệm ${bestJbMs}ms`);
+        latencyBadge.textContent = parts.join(" · ");
+        latencyBadge.classList.remove("hidden");
       }
 
       if (changed) renderPeers();
@@ -592,6 +675,8 @@
     // even if local mic is paused/muted, and replaceTrack needs zero renegotiation.
     const transceiver = pc.addTransceiver("audio", { direction: "sendrecv" });
     entry.audioTransceiver = transceiver;
+    applyLowLatencyReceiver(transceiver.receiver);
+    applyLowLatencySender(transceiver.sender);
     const currentTrack = getLocalAudioTrack();
     if (currentTrack) {
       transceiver.sender.replaceTrack(currentTrack).catch(() => {});
@@ -604,6 +689,7 @@
     };
 
     pc.ontrack = (ev) => {
+      applyLowLatencyReceiver(ev.receiver);
       const stream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
       entry.audioEl.srcObject = stream;
       entry.audioEl.play().catch(() => {
@@ -625,6 +711,8 @@
         entry.connState = "connected";
         clearTimeout(entry.iceRestartTimer);
         entry.iceRestartTimer = null;
+        applyLowLatencyReceiver(entry.audioTransceiver && entry.audioTransceiver.receiver);
+        applyLowLatencySender(entry.audioTransceiver && entry.audioTransceiver.sender);
       } else if (st === "disconnected") {
         entry.connState = "disconnected";
         if (!entry.iceRestartTimer) {
