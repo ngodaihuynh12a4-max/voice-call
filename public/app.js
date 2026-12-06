@@ -189,7 +189,7 @@
   }
 
   function unlockAudioPlayback() {
-    if (micAudioCtx && micAudioCtx.state === "suspended") {
+    if (micAudioCtx && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed") {
       micAudioCtx.resume().catch(() => {});
     }
     for (const peer of peers.values()) {
@@ -321,7 +321,7 @@
   function updateMicGain() {
     const active = shouldMicTransmit();
     if (micGainNode && micAudioCtx) {
-      if (active && micAudioCtx.state === "suspended" && !document.hidden) {
+      if (active && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed" && !document.hidden) {
         micAudioCtx.resume().catch(() => {});
       }
       micGainNode.gain.value = active ? 1 : 0;
@@ -350,8 +350,13 @@
         const dest = micAudioCtx.createMediaStreamDestination();
         micDestStream = dest.stream;
         micGainNode.connect(dest);
+        micAudioCtx.onstatechange = () => {
+          if (inCall && micAudioCtx && micAudioCtx.state === "running") {
+            updateMicGain();
+          }
+        };
       }
-      if (micAudioCtx.state === "suspended") {
+      if (micAudioCtx.state !== "running") {
         micAudioCtx.resume().catch(() => {});
       }
       if (micSourceNode) {
@@ -508,7 +513,12 @@
         if (inCall && localStream === freshStream) {
           micNeedsGesture = true;
           resumeMicBtn.classList.remove("hidden");
+          if (signaling && lastBroadcastMuted !== true) {
+            lastBroadcastMuted = true;
+            signaling.sendState(true);
+          }
           syncMicControlsUI();
+          renderPeers();
         }
       };
       if (outTrack) {
@@ -553,7 +563,12 @@
             if (inCall && localStream === stream) {
               micNeedsGesture = true;
               resumeMicBtn.classList.remove("hidden");
+              if (signaling && lastBroadcastMuted !== true) {
+                lastBroadcastMuted = true;
+                signaling.sendState(true);
+              }
               syncMicControlsUI();
+              renderPeers();
             }
           };
         }
@@ -787,6 +802,8 @@
       isSettingRemoteAnswerPending: false,
       pendingCandidates: [],
       iceRestartTimer: null,
+      iceRetryTimer: null,
+      lastIceRestartAt: 0,
       connState: "connecting",
       speaking: false,
     };
@@ -853,26 +870,56 @@
       await sendOffer(entry, false);
     };
 
+    const triggerIceRestart = (entryRef) => {
+      if (!inCall || !peers.has(peerId)) return;
+      const now = Date.now();
+      if (now - entryRef.lastIceRestartAt < 4500) return;
+      entryRef.lastIceRestartAt = now;
+      sendOffer(entryRef, true);
+    };
+
     const handleConnChange = () => {
       const st = pc.connectionState || pc.iceConnectionState;
-      if (st === "connected" || st === "completed") {
+      const ice = pc.iceConnectionState;
+      if (st === "connected" || st === "completed" || ice === "completed") {
         entry.connState = "connected";
         clearTimeout(entry.iceRestartTimer);
         entry.iceRestartTimer = null;
+        clearTimeout(entry.iceRetryTimer);
+        entry.iceRetryTimer = null;
         applyLowLatencyReceiver(entry.audioTransceiver && entry.audioTransceiver.receiver);
         applyLowLatencySender(entry.audioTransceiver && entry.audioTransceiver.sender);
-      } else if (st === "disconnected") {
+      } else if (st === "disconnected" || ice === "disconnected") {
         entry.connState = "disconnected";
         if (!entry.iceRestartTimer) {
           entry.iceRestartTimer = setTimeout(() => {
-            if (peers.has(peerId) && pc.iceConnectionState !== "connected") {
-              sendOffer(entry, true);
+            entry.iceRestartTimer = null;
+            if (
+              peers.has(peerId) &&
+              pc.iceConnectionState !== "connected" &&
+              pc.iceConnectionState !== "completed"
+            ) {
+              triggerIceRestart(entry);
             }
           }, 3500);
         }
-      } else if (st === "failed") {
+      } else if (st === "failed" || ice === "failed") {
         entry.connState = "failed";
-        sendOffer(entry, true);
+        triggerIceRestart(entry);
+        if (!entry.iceRetryTimer) {
+          entry.iceRetryTimer = setTimeout(() => {
+            entry.iceRetryTimer = null;
+            if (
+              inCall &&
+              peers.has(peerId) &&
+              pc.connectionState !== "connected" &&
+              pc.iceConnectionState !== "connected" &&
+              pc.iceConnectionState !== "completed"
+            ) {
+              triggerIceRestart(entry);
+            }
+          }, 6000);
+        }
       } else {
         entry.connState = "connecting";
       }
@@ -897,6 +944,11 @@
 
     try {
       entry.makingOffer = true;
+      if (iceRestart && pc.signalingState !== "stable") {
+        try {
+          await pc.setLocalDescription({ type: "rollback" });
+        } catch (_) {}
+      }
       const rawOffer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
       const offer = {
         type: rawOffer.type,
@@ -977,6 +1029,7 @@
     const entry = peers.get(peerId);
     if (!entry) return;
     clearTimeout(entry.iceRestartTimer);
+    clearTimeout(entry.iceRetryTimer);
     try {
       entry.pc.onicecandidate = null;
       entry.pc.ontrack = null;
@@ -1148,6 +1201,7 @@
     let hasJoinedOnce = false;
     let knownPeerIds = new Set();
     let localPeerId = "";
+    let currentMuted = false;
     let reconnectTimer = null;
 
     function syncPresence() {
@@ -1237,9 +1291,12 @@
             await channel.track({
               id: localPeerId,
               name,
-              muted,
+              muted: currentMuted,
               joinedAt: Date.now(),
             });
+            if (hasJoinedOnce && typeof handlers.onReconnected === "function") {
+              handlers.onReconnected();
+            }
             // Ensure joined state triggers even if room is empty and sync arrives immediately
             setTimeout(() => {
               if (!closedByUser && !hasJoinedOnce) syncPresence();
@@ -1248,7 +1305,7 @@
             handlers.onReconnecting();
             clearTimeout(reconnectTimer);
             reconnectTimer = setTimeout(() => {
-              if (!closedByUser) subscribeChannel(room, name, muted);
+              if (!closedByUser) subscribeChannel(room, name, currentMuted);
             }, 2500);
           }
         });
@@ -1263,7 +1320,8 @@
         hasJoinedOnce = false;
         knownPeerIds = new Set();
         localPeerId = generatePeerId();
-        subscribeChannel(room, name, muted);
+        currentMuted = Boolean(muted);
+        subscribeChannel(room, name, currentMuted);
       },
       sendSignal(to, payload) {
         if (!channel) return;
@@ -1274,11 +1332,12 @@
         });
       },
       sendState(muted) {
+        currentMuted = Boolean(muted);
         if (!channel) return;
         channel.send({
           type: "broadcast",
           event: "state",
-          payload: { from: localPeerId, muted },
+          payload: { from: localPeerId, muted: currentMuted },
         });
       },
       disconnect() {
@@ -1336,6 +1395,10 @@
       joinBtn.disabled = true;
       await acquireLocalMic();
       joinBtn.disabled = false;
+      if (!inCall) {
+        await stopLocalMic();
+        return;
+      }
 
     lobbyView.classList.add("hidden");
     callView.classList.remove("hidden");
@@ -1393,6 +1456,11 @@
         if (!inCall) return;
         callStatusDot.className = "chip-dot";
         callStatusText.textContent = "Đang kết nối lại...";
+      },
+      onReconnected() {
+        if (!inCall) return;
+        updateCallStatusUI();
+        renderPeers();
       },
       onError(message) {
         showToast(message);
@@ -1494,6 +1562,11 @@
 
   muteBtn.addEventListener("click", async () => {
     unlockAudioPlayback();
+    if (!getRawAudioTrack() && !userMuted) {
+      await syncMicHardware(true);
+      if (getRawAudioTrack()) showToast("Đã kích hoạt lại micro");
+      return;
+    }
     userMuted = !userMuted;
     await syncMicHardware(true);
     showToast(userMuted ? "Đã tắt mic của bạn (vẫn nghe bên kia)" : "Đã mở lại mic");
@@ -1592,13 +1665,34 @@
   // Static zero-animation privacy mask + battery saver (pauses UI timers while masked or screen locked)
   let maskActive = false;
 
-  function syncUiTimers() {
-    if (document.hidden || maskActive || !inCall) return;
-    if (micAudioCtx && micAudioCtx.state === "suspended") {
+  function recoverConnections(tryMic = false) {
+    if (!inCall) return;
+    if (micAudioCtx && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed") {
       micAudioCtx.resume().catch(() => {});
     }
-    updateMicGain();
+    if (tryMic && !getRawAudioTrack() && !userMuted) {
+      syncMicHardware(false);
+    } else {
+      updateMicGain();
+    }
+    for (const peer of peers.values()) {
+      const st = peer.pc.connectionState || peer.pc.iceConnectionState;
+      const ice = peer.pc.iceConnectionState;
+      if (st === "disconnected" || st === "failed" || ice === "disconnected" || ice === "failed") {
+        const now = Date.now();
+        if (now - peer.lastIceRestartAt >= 4500) {
+          peer.lastIceRestartAt = now;
+          sendOffer(peer, true);
+        }
+      }
+    }
+    updateCallStatusUI();
     renderPeers();
+  }
+
+  function syncUiTimers() {
+    if (document.hidden || maskActive || !inCall) return;
+    recoverConnections(true);
   }
 
   function setPrivacyMask(on) {
@@ -1617,10 +1711,12 @@
   }
 
   document.addEventListener("visibilitychange", syncUiTimers);
+  window.addEventListener("online", () => recoverConnections(true));
 
   // Clean disconnect on mobile tab close (pagehide works reliably on iOS Safari)
   window.addEventListener("pagehide", () => {
     if (signaling) signaling.disconnect();
+    removeAllPeers();
   });
 
   // Init
