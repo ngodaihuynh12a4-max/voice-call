@@ -13,6 +13,10 @@
         {
           "key": "Permissions-Policy",
           "value": "microphone=(self), camera=()"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
         }
       ]
     }

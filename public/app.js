@@ -165,10 +165,17 @@
     return `${m}:${s}`;
   }
 
+  let activeAudioSessionType = "auto";
+
   function setCallAudioSession(active) {
+    const desired = active ? "play-and-record" : "auto";
+    if (activeAudioSessionType === desired) return;
     if (typeof navigator !== "undefined" && "audioSession" in navigator && navigator.audioSession) {
       try {
-        navigator.audioSession.type = active ? "play-and-record" : "auto";
+        if (navigator.audioSession.type !== desired) {
+          navigator.audioSession.type = desired;
+        }
+        activeAudioSessionType = desired;
       } catch (_) {}
     }
   }
@@ -297,10 +304,9 @@
   async function replaceTrackAllPeers(track) {
     const tasks = [];
     for (const peer of peers.values()) {
-      if (!peer.audioTransceiver || !peer.audioTransceiver.sender) continue;
-      tasks.push(
-        peer.audioTransceiver.sender.replaceTrack(track).catch(() => {})
-      );
+      const sender = peer.audioTransceiver && peer.audioTransceiver.sender;
+      if (!sender || sender.track === track) continue;
+      tasks.push(sender.replaceTrack(track).catch(() => {}));
     }
     await Promise.all(tasks);
   }
@@ -791,10 +797,16 @@
       setCallAudioSession(true);
       applyLowLatencyReceiver(ev.receiver);
       const stream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
-      entry.audioEl.srcObject = stream;
+      if (entry.audioEl.srcObject !== stream) {
+        entry.audioEl.srcObject = stream;
+      }
       applySpeakerSettingsToElement(entry.audioEl);
       const tryPlay = () => {
         if (!inCall || !peers.has(peerId)) return;
+        if (!entry.audioEl.paused) {
+          unlockAudioBtn.classList.add("hidden");
+          return;
+        }
         entry.audioEl
           .play()
           .then(() => {
@@ -805,7 +817,13 @@
           });
       };
       tryPlay();
-      ev.track.onunmute = tryPlay;
+      ev.track.addEventListener(
+        "unmute",
+        () => {
+          if (entry.audioEl.paused) tryPlay();
+        },
+        { once: true }
+      );
     };
 
     pc.onnegotiationneeded = async () => {
@@ -1480,7 +1498,6 @@
     speakerConfirmModal.classList.add("hidden");
     speakerLoud = true;
     deafened = false;
-    setCallAudioSession(true);
     applySpeakerSettingsAllPeers();
     unlockAudioPlayback();
     showToast(
