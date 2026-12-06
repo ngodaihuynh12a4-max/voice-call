@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#090c10" />
+  <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>VoiceLite · Gọi thoại siêu nhẹ</title>
@@ -53,11 +53,11 @@
       </div>
 
       <details class="tips">
-        <summary>Mẹo tiết kiệm pin &amp; lưu ý trên iOS</summary>
+        <summary>Chế độ tiết kiệm pin kiểu Discord &amp; lưu ý iOS</summary>
         <ul>
-          <li>Phòng giữ mở ngay cả khi người kia thoát ra — bạn vẫn ở lại chờ và mic sẽ tự tạm nghỉ để tiết kiệm pin.</li>
-          <li>Trên iOS, biểu tượng micro màu cam ở góc trên do hệ điều hành Apple bắt buộc hiển thị khi mic đang mở (không web nào ẩn được lúc đang thu âm).</li>
-          <li>Để tắt biểu tượng đó lúc không nói, hãy bấm <strong>Tắt mic</strong> hoặc bật chế độ <strong>Nhấn để nói</strong> — web sẽ nhả hẳn micro phần cứng.</li>
+          <li>Nền đen thuần AMOLED + tự ngắt bộ đếm giao diện khi khoá màn hình để tiết kiệm pin như Discord.</li>
+          <li><strong>Tắt mic</strong> chỉ tắt micro của bạn — bạn vẫn nghe bên kia nói bình thường (trừ khi bên kia tắt mic hoặc bạn chọn <em>Tắt tiếng nghe</em> trong mục Chỉnh âm).</li>
+          <li>Nút <strong>Bật loa</strong> có bước xác nhận lại để tránh bấm nhầm phát lớn ra ngoài.</li>
         </ul>
       </details>
     </section>
@@ -94,7 +94,7 @@
         <div class="waiting-pulse" aria-hidden="true"></div>
         <p class="waiting-title">Đang chờ người kia tham gia...</p>
         <p class="waiting-desc">
-          Phòng vẫn giữ mở liên tục. Micro đã tự tạm nghỉ để đỡ tốn pin (và tắt icon mic trên iOS) cho tới khi có người vào.
+          Phòng vẫn giữ mở liên tục. Micro ở chế độ chờ tiết kiệm năng lượng cho tới khi có người vào.
         </p>
         <button id="waiting-copy-btn" type="button" class="btn-secondary">Sao chép link mời gọi</button>
       </div>
@@ -102,32 +102,25 @@
       <!-- Danh sách người trong phòng -->
       <div id="peers-grid" class="peers-grid" aria-live="polite"></div>
 
-      <!-- Thanh Nhấn để nói (chỉ hiện khi bật chế độ PTT) -->
-      <div id="ptt-wrap" class="ptt-wrap hidden">
-        <button id="ptt-hold-btn" type="button" class="ptt-hold-btn">
-          Giữ để nói · Thả ra sẽ ngắt hẳn mic
-        </button>
-      </div>
-
-      <!-- Bảng cài đặt Âm thanh, Loa & Lọc tiếng ồn -->
-      <section id="audio-panel" class="audio-panel hidden" aria-label="Cài đặt âm thanh">
+      <!-- Bảng cài đặt Âm thanh & Lọc tiếng ồn -->
+      <section id="audio-panel" class="audio-panel hidden" aria-label="Chỉnh âm và lọc ồn">
         <div class="panel-header">
-          <strong>Âm thanh · Loa · Lọc ồn</strong>
+          <strong>Chỉnh âm · Thiết bị · Lọc ồn</strong>
           <button id="close-audio-panel-btn" type="button" class="btn-tiny">Đóng</button>
         </div>
 
-        <!-- Âm lượng loa nghe -->
+        <!-- Âm lượng & Tắt tiếng nghe (Deafen kiểu Discord) -->
         <div class="panel-block">
           <div class="panel-row">
-            <label for="volume-slider">Âm lượng loa nghe</label>
+            <label for="volume-slider">Âm lượng nghe</label>
             <span id="volume-value" class="value-chip">100%</span>
           </div>
           <div class="volume-row">
-            <button id="speaker-mute-btn" type="button" class="btn-tiny" aria-pressed="false">🔊 Bật loa</button>
+            <button id="deafen-btn" type="button" class="btn-tiny" aria-pressed="false">🎧 Đang nghe</button>
             <input id="volume-slider" type="range" min="0" max="100" step="5" value="100" />
           </div>
           <div id="ios-volume-note" class="panel-note hidden">
-            Trên iPhone, Apple khoá thanh âm lượng web — bạn chỉnh to/nhỏ bằng nút cứng bên hông máy (nút <strong>Tắt loa</strong> vẫn dùng được ngay).
+            iPhone: chỉnh to/nhỏ bằng nút âm lượng cạnh máy khi đang gọi (nút <strong>Tắt tiếng nghe</strong> hoạt động ngay).
           </div>
         </div>
 
@@ -170,21 +163,21 @@
         </div>
       </section>
 
-      <!-- Thanh điều khiển dưới cùng -->
+      <!-- Thanh điều khiển dưới cùng kiểu Discord -->
       <footer class="controls">
         <button id="mute-btn" type="button" class="ctrl-btn" aria-pressed="false">
           <span class="ctrl-icon" id="mute-icon">🎙️</span>
           <span class="ctrl-label" id="mute-label">Đang mở mic</span>
         </button>
 
-        <button id="audio-panel-btn" type="button" class="ctrl-btn" aria-pressed="false">
-          <span class="ctrl-icon" id="speaker-icon">🔊</span>
-          <span class="ctrl-label" id="audio-panel-label">Loa &amp; Lọc ồn</span>
+        <button id="speaker-mode-btn" type="button" class="ctrl-btn" aria-pressed="false">
+          <span class="ctrl-icon" id="speaker-mode-icon">🔈</span>
+          <span class="ctrl-label" id="speaker-mode-label">Loa trong</span>
         </button>
 
-        <button id="ptt-toggle-btn" type="button" class="ctrl-btn" aria-pressed="false">
-          <span class="ctrl-icon">📻</span>
-          <span class="ctrl-label" id="ptt-label">Nhấn nói</span>
+        <button id="audio-panel-btn" type="button" class="ctrl-btn" aria-pressed="false">
+          <span class="ctrl-icon">🎚️</span>
+          <span class="ctrl-label">Chỉnh âm</span>
         </button>
 
         <button id="leave-btn" type="button" class="ctrl-btn ctrl-danger">
@@ -194,8 +187,22 @@
       </footer>
     </section>
 
+    <!-- Hộp xác nhận khi bấm Bật loa ngoài -->
+    <div id="speaker-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="speaker-modal-title">
+      <div class="modal-card">
+        <h2 id="speaker-modal-title">Bật loa ngoài?</h2>
+        <p class="modal-desc">
+          Âm thanh cuộc gọi sẽ phát lớn ra loa. Bạn có chắc chắn muốn bật loa ngoài không?
+        </p>
+        <div class="modal-actions">
+          <button id="cancel-speaker-btn" type="button" class="btn-secondary">Huỷ</button>
+          <button id="confirm-speaker-btn" type="button" class="btn-primary">Bật loa</button>
+        </div>
+      </div>
+    </div>
+
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-    <div id="remote-audios" class="sr-only" aria-hidden="true"></div>
+    <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
   <script src="/app.js"></script>

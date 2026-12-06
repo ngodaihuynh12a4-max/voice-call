@@ -4,7 +4,7 @@
   "description": "Gọi thoại 1-1 và nhóm nhỏ siêu nhẹ, không camera, tối ưu pin cho iOS & Android",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090c10",
-  "theme_color": "#090c10",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "orientation": "portrait"
 }

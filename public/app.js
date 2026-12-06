@@ -24,18 +24,18 @@
   const waitingCard = $("waiting-card");
   const waitingCopyBtn = $("waiting-copy-btn");
   const peersGrid = $("peers-grid");
-  const pttWrap = $("ptt-wrap");
-  const pttHoldBtn = $("ptt-hold-btn");
   const muteBtn = $("mute-btn");
   const muteIcon = $("mute-icon");
   const muteLabel = $("mute-label");
+  const speakerModeBtn = $("speaker-mode-btn");
+  const speakerModeIcon = $("speaker-mode-icon");
+  const speakerModeLabel = $("speaker-mode-label");
   const audioPanelBtn = $("audio-panel-btn");
-  const speakerIcon = $("speaker-icon");
   const audioPanel = $("audio-panel");
   const closeAudioPanelBtn = $("close-audio-panel-btn");
   const volumeSlider = $("volume-slider");
   const volumeValue = $("volume-value");
-  const speakerMuteBtn = $("speaker-mute-btn");
+  const deafenBtn = $("deafen-btn");
   const iosVolumeNote = $("ios-volume-note");
   const outputDeviceSelect = $("output-device-select");
   const outputDeviceNote = $("output-device-note");
@@ -43,9 +43,10 @@
   const toggleNs = $("toggle-ns");
   const toggleEc = $("toggle-ec");
   const toggleAgc = $("toggle-agc");
-  const pttToggleBtn = $("ptt-toggle-btn");
-  const pttLabel = $("ptt-label");
   const leaveBtn = $("leave-btn");
+  const speakerConfirmModal = $("speaker-confirm-modal");
+  const cancelSpeakerBtn = $("cancel-speaker-btn");
+  const confirmSpeakerBtn = $("confirm-speaker-btn");
   const toastEl = $("toast");
   const remoteAudiosEl = $("remote-audios");
 
@@ -72,8 +73,6 @@
   // Mic & battery state
   let localStream = null;
   let userMuted = false;
-  let pttMode = false;
-  let pttHolding = false;
   let micNeedsGesture = false;
   let micAcquiring = null;
   let lastBroadcastMuted = true;
@@ -88,7 +87,8 @@
     typeof HTMLMediaElement.prototype.setSinkId === "function";
 
   let speakerVolume = 1.0;
-  let speakerMuted = false;
+  let deafened = false;
+  let speakerLoud = false;
   let selectedInputDeviceId = "";
   let selectedOutputDeviceId = "";
   let audioPrefs = {
@@ -165,24 +165,17 @@
     return `${m}:${s}`;
   }
 
-  // Unlock iOS Safari audio autoplay on user gesture
-  function unlockAudioPlayback() {
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        if (ctx.state === "suspended") ctx.resume().catch(() => {});
-        const buffer = ctx.createBuffer(1, 1, 22050);
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        src.connect(ctx.destination);
-        src.start(0);
-        setTimeout(() => ctx.close().catch(() => {}), 200);
-      }
-    } catch (_) {
-      // Ignore on unsupported environments
+  function setCallAudioSession(active) {
+    if (typeof navigator !== "undefined" && "audioSession" in navigator && navigator.audioSession) {
+      try {
+        navigator.audioSession.type = active ? "play-and-record" : "auto";
+      } catch (_) {}
     }
+  }
 
+  // Unlock iOS Safari audio autoplay on user gesture without creating a conflicting AudioContext
+  function unlockAudioPlayback() {
+    setCallAudioSession(inCall);
     for (const peer of peers.values()) {
       if (peer.audioEl && peer.audioEl.paused) {
         peer.audioEl.play().catch(() => {});
@@ -288,18 +281,17 @@
     } catch (_) {}
   }
 
-  // Hardware microphone lifecycle:
-  // Releases mic completely when alone, muted, or PTT released -> saves battery & turns off iOS mic badge.
+  // Hardware microphone lifecycle (Discord style):
+  // Never call track.stop() mid-call so iOS AVAudioSession stays active for incoming audio.
+  // Muting only sets track.enabled = false (remote peer audio keeps playing normally).
   function getLocalAudioTrack() {
     if (!localStream) return null;
     const track = localStream.getAudioTracks()[0];
     return track && track.readyState === "live" ? track : null;
   }
 
-  function shouldMicBeLive() {
-    if (!inCall) return false;
-    if (peers.size === 0) return false; // Alone waiting -> mic off
-    return pttMode ? pttHolding : !userMuted;
+  function shouldMicTransmit() {
+    return inCall && peers.size > 0 && !userMuted;
   }
 
   async function replaceTrackAllPeers(track) {
@@ -342,9 +334,10 @@
 
   function applySpeakerSettingsToElement(audioEl) {
     if (!audioEl) return;
-    audioEl.muted = speakerMuted;
+    audioEl.muted = deafened;
     if (!isIOS) {
-      audioEl.volume = speakerVolume;
+      const modeFactor = speakerLoud ? 1.0 : 0.4;
+      audioEl.volume = Math.max(0, Math.min(1, speakerVolume * modeFactor));
     }
     if (supportsSinkId && selectedOutputDeviceId) {
       audioEl.setSinkId(selectedOutputDeviceId).catch(() => {});
@@ -354,11 +347,19 @@
   function applySpeakerSettingsAllPeers() {
     for (const peer of peers.values()) {
       applySpeakerSettingsToElement(peer.audioEl);
+      if (!deafened && peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
+        peer.audioEl.play().catch(() => {});
+      }
     }
-    speakerIcon.textContent = speakerMuted || speakerVolume === 0 ? "🔇" : "🔊";
-    speakerMuteBtn.setAttribute("aria-pressed", String(speakerMuted));
-    speakerMuteBtn.classList.toggle("active-warn", speakerMuted);
-    speakerMuteBtn.textContent = speakerMuted ? "🔇 Đang tắt loa" : "🔊 Bật loa";
+    speakerModeBtn.setAttribute("aria-pressed", String(speakerLoud));
+    speakerModeBtn.classList.toggle("active-ok", speakerLoud && !deafened);
+    speakerModeBtn.classList.toggle("active-warn", deafened);
+    speakerModeIcon.textContent = deafened ? "🔇" : speakerLoud ? "🔊" : "🔈";
+    speakerModeLabel.textContent = deafened ? "Tắt tiếng" : speakerLoud ? "Loa ngoài" : "Loa trong";
+
+    deafenBtn.setAttribute("aria-pressed", String(deafened));
+    deafenBtn.classList.toggle("active-warn", deafened);
+    deafenBtn.textContent = deafened ? "🔇 Đã tắt tiếng nghe" : "🎧 Đang nghe";
     volumeValue.textContent = `${Math.round(speakerVolume * 100)}%`;
   }
 
@@ -457,8 +458,9 @@
         refreshAudioDevices();
         const track = stream.getAudioTracks()[0] || null;
         if (track) {
+          track.enabled = shouldMicTransmit();
           track.onended = () => {
-            if (inCall && shouldMicBeLive()) {
+            if (inCall && shouldMicTransmit()) {
               micNeedsGesture = true;
               resumeMicBtn.classList.remove("hidden");
               syncMicControlsUI();
@@ -482,45 +484,24 @@
     return micAcquiring;
   }
 
-  // Request permission once on Join tap, then immediately release if alone
-  async function primeMicPermission() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: false,
-        audio: buildAudioConstraints(),
-      });
-      await refreshAudioDevices();
-      // Immediately release hardware mic until another peer is actually in the room
-      for (const t of stream.getTracks()) t.stop();
-      micNeedsGesture = false;
-    } catch (err) {
-      console.warn("Initial mic permission skipped or denied:", err);
-      micNeedsGesture = true;
-    }
-  }
-
   async function syncMicHardware(fromUserGesture = false) {
-    const wantLive = shouldMicBeLive();
+    if (!inCall) return;
+    let track = getLocalAudioTrack();
 
-    if (wantLive) {
-      let track = getLocalAudioTrack();
-      if (!track) {
-        if (!micNeedsGesture || fromUserGesture) {
-          track = await acquireLocalMic();
-        } else {
-          resumeMicBtn.classList.remove("hidden");
-        }
-      }
-      if (track) {
-        await replaceTrackAllPeers(track);
-      }
-    } else {
-      resumeMicBtn.classList.add("hidden");
-      await stopLocalMic();
+    if (!track && (!micNeedsGesture || fromUserGesture)) {
+      track = await acquireLocalMic();
     }
 
-    const effectiveMuted = !getLocalAudioTrack();
+    if (track) {
+      track.enabled = shouldMicTransmit();
+      if (!track.enabled) selfSpeaking = false;
+      await replaceTrackAllPeers(track);
+      resumeMicBtn.classList.add("hidden");
+    } else if (shouldMicTransmit()) {
+      resumeMicBtn.classList.remove("hidden");
+    }
+
+    const effectiveMuted = !track || !track.enabled;
     if (signaling && effectiveMuted !== lastBroadcastMuted) {
       lastBroadcastMuted = effectiveMuted;
       signaling.sendState(effectiveMuted);
@@ -531,37 +512,20 @@
   }
 
   function syncMicControlsUI() {
-    const live = Boolean(getLocalAudioTrack());
+    const track = getLocalAudioTrack();
+    const live = Boolean(track && track.enabled);
     const waitingAlone = peers.size === 0;
 
-    if (pttMode) {
-      pttWrap.classList.remove("hidden");
-      pttToggleBtn.classList.add("active-ok");
-      pttToggleBtn.setAttribute("aria-pressed", "true");
-      pttLabel.textContent = "Đang bật PTT";
-      pttHoldBtn.classList.toggle("holding", pttHolding && live);
-      pttHoldBtn.textContent = waitingAlone
-        ? "Đang chờ người kia vào phòng..."
-        : pttHolding
-        ? "🎙️ Đang nói... (Thả để tắt hẳn mic)"
-        : "Giữ để nói · Thả ra sẽ ngắt hẳn mic";
-    } else {
-      pttWrap.classList.add("hidden");
-      pttToggleBtn.classList.remove("active-ok");
-      pttToggleBtn.setAttribute("aria-pressed", "false");
-      pttLabel.textContent = "Nhấn để nói";
-    }
-
     muteBtn.setAttribute("aria-pressed", String(userMuted));
-    if (waitingAlone) {
-      muteBtn.classList.remove("active-ok", "active-warn");
-      muteIcon.textContent = userMuted ? "🔇" : "💤";
-      muteLabel.textContent = userMuted ? "Đang tắt mic" : "Mic tạm nghỉ";
-    } else if (userMuted || (pttMode && !pttHolding)) {
+    if (userMuted) {
       muteBtn.classList.remove("active-ok");
       muteBtn.classList.add("active-warn");
       muteIcon.textContent = "🔇";
-      muteLabel.textContent = pttMode ? "Chế độ PTT" : "Đã tắt mic";
+      muteLabel.textContent = "Đã tắt mic";
+    } else if (waitingAlone) {
+      muteBtn.classList.remove("active-ok", "active-warn");
+      muteIcon.textContent = "🎙️";
+      muteLabel.textContent = "Chờ nói";
     } else if (live) {
       muteBtn.classList.remove("active-warn");
       muteBtn.classList.add("active-ok");
@@ -624,13 +588,15 @@
   // Render participant cards
   function renderPeers() {
     const cards = [];
-    const myLive = Boolean(getLocalAudioTrack());
-    const myStatusText =
-      peers.size === 0
-        ? "Mic tạm nghỉ"
-        : myLive
-        ? "Đang bật mic"
-        : "Đã tắt mic";
+    const track = getLocalAudioTrack();
+    const myLive = Boolean(track && track.enabled);
+    const myStatusText = userMuted
+      ? "Đã tắt mic"
+      : peers.size === 0
+      ? "Mic sẵn sàng"
+      : myLive
+      ? "Đang mở mic"
+      : "Chạm mở mic";
 
     cards.push({
       id: myPeerId || "me",
@@ -803,15 +769,17 @@
     peers.set(peerId, entry);
 
     // Always add sendrecv audio transceiver so remote audio works immediately
-    // even if local mic is paused/muted, and replaceTrack needs zero renegotiation.
-    const transceiver = pc.addTransceiver("audio", { direction: "sendrecv" });
+    // even if local mic is muted, and replaceTrack needs zero renegotiation.
+    const currentTrack = getLocalAudioTrack();
+    const transceiver = currentTrack
+      ? pc.addTransceiver(currentTrack, {
+          direction: "sendrecv",
+          streams: localStream ? [localStream] : [],
+        })
+      : pc.addTransceiver("audio", { direction: "sendrecv" });
     entry.audioTransceiver = transceiver;
     applyLowLatencyReceiver(transceiver.receiver);
     applyLowLatencySender(transceiver.sender);
-    const currentTrack = getLocalAudioTrack();
-    if (currentTrack) {
-      transceiver.sender.replaceTrack(currentTrack).catch(() => {});
-    }
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate && signaling) {
@@ -820,12 +788,24 @@
     };
 
     pc.ontrack = (ev) => {
+      setCallAudioSession(true);
       applyLowLatencyReceiver(ev.receiver);
       const stream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
       entry.audioEl.srcObject = stream;
-      entry.audioEl.play().catch(() => {
-        unlockAudioBtn.classList.remove("hidden");
-      });
+      applySpeakerSettingsToElement(entry.audioEl);
+      const tryPlay = () => {
+        if (!inCall || !peers.has(peerId)) return;
+        entry.audioEl
+          .play()
+          .then(() => {
+            unlockAudioBtn.classList.add("hidden");
+          })
+          .catch(() => {
+            unlockAudioBtn.classList.remove("hidden");
+          });
+      };
+      tryPlay();
+      ev.track.onunmute = tryPlay;
     };
 
     pc.onnegotiationneeded = async () => {
@@ -886,7 +866,11 @@
         sdp: optimizeVoiceSdp(rawOffer.sdp),
       };
       if (pc.signalingState !== "stable") return;
-      await pc.setLocalDescription(offer);
+      try {
+        await pc.setLocalDescription(offer);
+      } catch (_) {
+        await pc.setLocalDescription(rawOffer);
+      }
       signaling.sendSignal(entry.id, { description: pc.localDescription.toJSON() });
     } catch (err) {
       console.warn("sendOffer error:", err);
@@ -932,7 +916,11 @@
             type: rawAnswer.type,
             sdp: optimizeVoiceSdp(rawAnswer.sdp),
           };
-          await pc.setLocalDescription(answer);
+          try {
+            await pc.setLocalDescription(answer);
+          } catch (_) {
+            await pc.setLocalDescription(rawAnswer);
+          }
           signaling.sendSignal(fromPeerId, { description: pc.localDescription.toJSON() });
         }
       } else if (payload.candidate) {
@@ -1289,8 +1277,8 @@
     roomId = code;
     myName = enteredName;
     userMuted = false;
-    pttMode = false;
-    pttHolding = false;
+    deafened = false;
+    speakerLoud = false;
     lastBroadcastMuted = true;
     inCall = true;
 
@@ -1300,10 +1288,12 @@
       window.history.replaceState(null, "", targetPath);
     }
 
-    // Unlock audio & prime mic permission inside user click gesture (critical for iOS Safari)
+    // Set iOS VoIP audio session & acquire mic once inside user click gesture
+    setCallAudioSession(true);
     unlockAudioPlayback();
     joinBtn.disabled = true;
-    await primeMicPermission();
+    const primedTrack = await acquireLocalMic();
+    if (primedTrack) primedTrack.enabled = false;
     joinBtn.disabled = false;
 
     lobbyView.classList.add("hidden");
@@ -1312,6 +1302,7 @@
     callStatusDot.className = "dot dot-wait";
     callStatusText.textContent = "Đang vào phòng...";
     waitingCard.classList.add("hidden");
+    applySpeakerSettingsAllPeers();
     renderPeers();
     syncMicControlsUI();
 
@@ -1377,15 +1368,16 @@
 
   async function leaveRoom() {
     inCall = false;
-    pttHolding = false;
     if (signaling) {
       signaling.disconnect();
       signaling = null;
     }
     removeAllPeers();
     await stopLocalMic();
+    setCallAudioSession(false);
     stopCallTimer();
 
+    speakerConfirmModal.classList.add("hidden");
     unlockAudioBtn.classList.add("hidden");
     resumeMicBtn.classList.add("hidden");
     audioPanel.classList.add("hidden");
@@ -1451,29 +1443,54 @@
 
   muteBtn.addEventListener("click", async () => {
     unlockAudioPlayback();
-    if (pttMode) {
-      pttMode = false;
-      pttHolding = false;
-      userMuted = false;
-      showToast("Đã chuyển sang nói liên tục");
-    } else {
-      userMuted = !userMuted;
-    }
+    userMuted = !userMuted;
     await syncMicHardware(true);
+    showToast(userMuted ? "Đã tắt mic của bạn (vẫn nghe bên kia)" : "Đã mở lại mic");
   });
 
-  pttToggleBtn.addEventListener("click", async () => {
+  // Speaker toggle with confirmation dialog when switching ON
+  speakerModeBtn.addEventListener("click", () => {
     unlockAudioPlayback();
-    pttMode = !pttMode;
-    pttHolding = false;
-    if (pttMode) {
-      userMuted = false;
-      showToast("Chế độ Nhấn để nói: thả tay sẽ tắt hẳn mic");
+    if (deafened) {
+      deafened = false;
+      applySpeakerSettingsAllPeers();
+      showToast("Đã bật lại tiếng nghe");
+      return;
     }
-    await syncMicHardware(true);
+    if (!speakerLoud) {
+      speakerConfirmModal.classList.remove("hidden");
+    } else {
+      speakerLoud = false;
+      applySpeakerSettingsAllPeers();
+      showToast("Đã chuyển về Loa trong");
+    }
   });
 
-  // Audio settings panel (volume, speaker output, mic input, noise suppression)
+  cancelSpeakerBtn.addEventListener("click", () => {
+    speakerConfirmModal.classList.add("hidden");
+  });
+
+  speakerConfirmModal.addEventListener("click", (e) => {
+    if (e.target === speakerConfirmModal) {
+      speakerConfirmModal.classList.add("hidden");
+    }
+  });
+
+  confirmSpeakerBtn.addEventListener("click", () => {
+    speakerConfirmModal.classList.add("hidden");
+    speakerLoud = true;
+    deafened = false;
+    setCallAudioSession(true);
+    applySpeakerSettingsAllPeers();
+    unlockAudioPlayback();
+    showToast(
+      isIOS
+        ? "Đã bật Loa · Nếu vẫn nghe loa trên, chọn AirPlay trong Trung tâm điều khiển"
+        : "Đã bật Loa ngoài"
+    );
+  });
+
+  // Audio settings panel (volume, deafen, speaker/mic devices, noise suppression)
   function toggleAudioPanel(forceOpen) {
     const willOpen = typeof forceOpen === "boolean" ? forceOpen : audioPanel.classList.contains("hidden");
     audioPanel.classList.toggle("hidden", !willOpen);
@@ -1487,16 +1504,16 @@
   audioPanelBtn.addEventListener("click", () => toggleAudioPanel());
   closeAudioPanelBtn.addEventListener("click", () => toggleAudioPanel(false));
 
-  speakerMuteBtn.addEventListener("click", () => {
+  deafenBtn.addEventListener("click", () => {
     unlockAudioPlayback();
-    speakerMuted = !speakerMuted;
+    deafened = !deafened;
     applySpeakerSettingsAllPeers();
-    showToast(speakerMuted ? "Đã tắt âm thanh loa nghe" : "Đã mở lại loa nghe");
+    showToast(deafened ? "Đã tắt tiếng nghe từ phòng" : "Đã mở lại tiếng nghe");
   });
 
   volumeSlider.addEventListener("input", () => {
     speakerVolume = Math.max(0, Math.min(1, Number(volumeSlider.value) / 100));
-    if (speakerVolume > 0 && speakerMuted) speakerMuted = false;
+    if (speakerVolume > 0 && deafened) deafened = false;
     applySpeakerSettingsAllPeers();
   });
 
@@ -1528,28 +1545,26 @@
     navigator.mediaDevices.addEventListener("devicechange", refreshAudioDevices);
   }
 
-  // Push-to-Talk pointer handlers (works smoothly on iOS touch, Android touch, and desktop mouse)
-  const startPtt = async (ev) => {
-    ev.preventDefault();
-    if (!pttMode || peers.size === 0) return;
-    unlockAudioPlayback();
-    if (pttHolding) return;
-    pttHolding = true;
-    await syncMicHardware(true);
-  };
-
-  const endPtt = async (ev) => {
-    if (ev) ev.preventDefault();
-    if (!pttHolding) return;
-    pttHolding = false;
-    await syncMicHardware(false);
-  };
-
-  pttHoldBtn.addEventListener("pointerdown", startPtt);
-  pttHoldBtn.addEventListener("pointerup", endPtt);
-  pttHoldBtn.addEventListener("pointercancel", endPtt);
-  pttHoldBtn.addEventListener("pointerleave", endPtt);
-  pttHoldBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+  // Discord-style battery saver: pause UI timers while screen locked / backgrounded
+  document.addEventListener("visibilitychange", () => {
+    if (!inCall) return;
+    if (document.hidden) {
+      stopStatsPolling();
+      clearInterval(callTimerInterval);
+      callTimerInterval = null;
+    } else {
+      if (peers.size > 0) startStatsPolling();
+      if (callStartedAt && !callTimerInterval) {
+        const sec = Math.floor((Date.now() - callStartedAt) / 1000);
+        callTimerEl.textContent = formatDuration(sec);
+        callTimerInterval = setInterval(() => {
+          const s = Math.floor((Date.now() - callStartedAt) / 1000);
+          callTimerEl.textContent = formatDuration(s);
+        }, 1000);
+      }
+      renderPeers();
+    }
+  });
 
   // Clean disconnect on mobile tab close (pagehide works reliably on iOS Safari)
   window.addEventListener("pagehide", () => {
