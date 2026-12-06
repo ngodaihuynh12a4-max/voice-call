@@ -54,8 +54,6 @@
   const outputDeviceNote = $("output-device-note");
   const inputDeviceSelect = $("input-device-select");
   const toggleNs = $("toggle-ns");
-  const toggleEc = $("toggle-ec");
-  const toggleAgc = $("toggle-agc");
   const leaveBtn = $("leave-btn");
   const speakerConfirmModal = $("speaker-confirm-modal");
   const speakerModalTitle = $("speaker-modal-title");
@@ -118,8 +116,8 @@
   let selectedOutputDeviceId = "";
   let audioPrefs = {
     noiseSuppression: true,
-    echoCancellation: true,
-    autoGainControl: true,
+    echoCancellation: false,
+    autoGainControl: false,
   };
 
   // Signaling & WebRTC state
@@ -1581,15 +1579,11 @@
 
   const handleAudioFilterChange = async () => {
     audioPrefs.noiseSuppression = toggleNs.checked;
-    audioPrefs.echoCancellation = toggleEc.checked;
-    audioPrefs.autoGainControl = toggleAgc.checked;
     await applyAudioConstraintsLive(false);
-    showToast("Đã cập nhật bộ lọc âm thanh");
+    showToast("Đã cập nhật lọc tiếng ồn");
   };
 
   toggleNs.addEventListener("change", handleAudioFilterChange);
-  toggleEc.addEventListener("change", handleAudioFilterChange);
-  toggleAgc.addEventListener("change", handleAudioFilterChange);
 
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", refreshAudioDevices);
