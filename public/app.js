@@ -20,6 +20,7 @@
   const latencyBadge = $("latency-badge");
   const callTimerEl = $("call-timer");
   const unlockAudioBtn = $("unlock-audio-btn");
+  const speakerOffBanner = $("speaker-off-banner");
   const resumeMicBtn = $("resume-mic-btn");
   const waitingCard = $("waiting-card");
   const waitingCopyBtn = $("waiting-copy-btn");
@@ -34,9 +35,9 @@
   const audioPanel = $("audio-panel");
   const closeAudioPanelBtn = $("close-audio-panel-btn");
   const volumeLabelRow = $("volume-label-row");
+  const volumeSliderRow = $("volume-slider-row");
   const volumeSlider = $("volume-slider");
   const volumeValue = $("volume-value");
-  const deafenBtn = $("deafen-btn");
   const iosVolumeNote = $("ios-volume-note");
   const outputDeviceSelect = $("output-device-select");
   const outputDeviceNote = $("output-device-note");
@@ -99,8 +100,7 @@
     typeof HTMLMediaElement.prototype.setSinkId === "function";
 
   let speakerVolume = 1.0;
-  let deafened = false;
-  let speakerLoud = false;
+  let speakerOn = false;
   let selectedInputDeviceId = "";
   let selectedOutputDeviceId = "";
   let audioPrefs = {
@@ -175,22 +175,6 @@
     const m = String(Math.floor(sec / 60)).padStart(2, "0");
     const s = String(sec % 60).padStart(2, "0");
     return `${m}:${s}`;
-  }
-
-  let activeAudioSessionType = "auto";
-
-  // Only set 'play-and-record' when user explicitly confirms Loudspeaker on iOS;
-  // leave 'auto' in default Loa trong mode to avoid WebKit Bug #282939 speaker flip.
-  function applyIOSAudioRoute(loudspeaker) {
-    if (!isIOS) return;
-    const desired = loudspeaker ? "play-and-record" : "auto";
-    if (activeAudioSessionType === desired) return;
-    if (typeof navigator !== "undefined" && "audioSession" in navigator && navigator.audioSession) {
-      try {
-        navigator.audioSession.type = desired;
-        activeAudioSessionType = desired;
-      } catch (_) {}
-    }
   }
 
   function unlockAudioPlayback() {
@@ -430,10 +414,9 @@
 
   function applySpeakerSettingsToElement(audioEl) {
     if (!audioEl) return;
-    audioEl.muted = deafened;
+    audioEl.muted = !speakerOn;
     if (!isIOS) {
-      const modeFactor = isMobile ? (speakerLoud ? 1.0 : 0.35) : 1.0;
-      audioEl.volume = Math.max(0, Math.min(1, speakerVolume * modeFactor));
+      audioEl.volume = Math.max(0, Math.min(1, speakerVolume));
     }
     if (supportsSinkId && selectedOutputDeviceId) {
       audioEl.setSinkId(selectedOutputDeviceId).catch(() => {});
@@ -443,27 +426,17 @@
   function applySpeakerSettingsAllPeers() {
     for (const peer of peers.values()) {
       applySpeakerSettingsToElement(peer.audioEl);
-      if (!deafened && peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
+      if (speakerOn && peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
         peer.audioEl.play().catch(() => {});
       }
     }
-    if (isMobile) {
-      speakerModeBtn.setAttribute("aria-pressed", String(speakerLoud && !deafened));
-      speakerModeBtn.classList.toggle("active-ok", speakerLoud && !deafened);
-      speakerModeBtn.classList.toggle("active-warn", deafened);
-      speakerModeIcon.textContent = deafened ? "🔇" : speakerLoud ? "🔊" : "🔈";
-      speakerModeLabel.textContent = deafened ? "Tắt tiếng" : speakerLoud ? "Loa ngoài" : "Loa trong";
-    } else {
-      speakerModeBtn.setAttribute("aria-pressed", String(!deafened));
-      speakerModeBtn.classList.toggle("active-ok", !deafened);
-      speakerModeBtn.classList.toggle("active-warn", deafened);
-      speakerModeIcon.textContent = deafened ? "🔇" : "🔊";
-      speakerModeLabel.textContent = deafened ? "Loa: Tắt" : "Loa: Bật";
-    }
+    speakerModeBtn.setAttribute("aria-pressed", String(speakerOn));
+    speakerModeBtn.classList.toggle("active-ok", speakerOn);
+    speakerModeBtn.classList.toggle("active-warn", !speakerOn);
+    speakerModeIcon.textContent = speakerOn ? "🔊" : "🔇";
+    speakerModeLabel.textContent = speakerOn ? "Tắt loa" : "Bật loa";
 
-    deafenBtn.setAttribute("aria-pressed", String(deafened));
-    deafenBtn.classList.toggle("active-warn", deafened);
-    deafenBtn.textContent = deafened ? "🔇 Đã tắt tiếng nghe" : "🎧 Đang nghe";
+    speakerOffBanner.classList.toggle("hidden", !inCall || speakerOn || peers.size === 0);
     volumeValue.textContent = `${Math.round(speakerVolume * 100)}%`;
   }
 
@@ -493,12 +466,11 @@
           outputDeviceSelect.appendChild(opt);
         });
         outputDeviceSelect.classList.remove("hidden");
-        outputDeviceNote.textContent = "Chọn trực tiếp loa ngoài, loa trong hoặc tai nghe đang kết nối.";
+        outputDeviceNote.textContent = "Chọn trực tiếp loa hoặc tai nghe đang kết nối với máy.";
       } else {
         outputDeviceSelect.classList.add("hidden");
-        outputDeviceNote.innerHTML = isIOS
-          ? "Trình duyệt Safari trên iPhone không cho web ép chuyển Loa trong/Loa ngoài. Để đổi nhanh: vuốt <strong>Trung tâm điều khiển</strong> → bấm biểu tượng <strong>AirPlay</strong> chọn <strong>iPhone / Loa ngoài / Tai nghe</strong>."
-          : "Trình duyệt hiện tại không cho web đổi trực tiếp đầu ra loa; hãy chọn loa/tai nghe trong cài đặt âm thanh của máy.";
+        outputDeviceNote.textContent =
+          "Trên điện thoại: âm thanh phát ra loa máy hoặc tự chuyển sang tai nghe / AirPods khi bạn kết nối.";
       }
     } catch (_) {}
   }
@@ -658,6 +630,7 @@
   function updateCallStatusUI() {
     const count = peers.size;
     waitingCard.classList.toggle("hidden", count > 0);
+    speakerOffBanner.classList.toggle("hidden", !inCall || speakerOn || count === 0);
 
     if (count === 0) {
       callStatusDot.className = "dot dot-wait";
@@ -1436,8 +1409,7 @@
       roomId = code;
       myName = enteredName;
       userMuted = false;
-      deafened = false;
-      speakerLoud = false;
+      speakerOn = false;
       lastBroadcastMuted = null;
       inCall = true;
 
@@ -1447,8 +1419,6 @@
         window.history.replaceState(null, "", targetPath);
       }
 
-      // Keep iOS in default 'auto' session so getUserMedia locks onto Loa trong (Earpiece)
-      applyIOSAudioRoute(false);
       unlockAudioPlayback();
       joinBtn.disabled = true;
       await acquireLocalMic();
@@ -1537,7 +1507,6 @@
     }
     removeAllPeers();
     await stopLocalMic();
-    applyIOSAudioRoute(false);
     stopCallTimer();
 
     if (window.location.pathname !== "/") {
@@ -1546,6 +1515,7 @@
     updateJoinBtnText();
 
     speakerConfirmModal.classList.add("hidden");
+    speakerOffBanner.classList.add("hidden");
     unlockAudioBtn.classList.add("hidden");
     resumeMicBtn.classList.add("hidden");
     audioPanel.classList.add("hidden");
@@ -1617,34 +1587,29 @@
   });
 
   // Speaker toggle:
-  // - Mobile: defaults to Loa trong; turning ON Loa ngoài requires 1-step confirmation.
-  // - PC: plays 100% on headset/speakers; turning speaker ON from muted also confirms once.
+  // Starts OFF (muted) so sound never blasts unexpectedly;
+  // turning speaker ON always asks for 1 confirmation, turning OFF is instant.
+  function openSpeakerConfirm() {
+    speakerModalTitle.textContent = "Bật loa nghe?";
+    speakerModalDesc.textContent =
+      "Âm thanh cuộc gọi sẽ phát ra loa / tai nghe của bạn. Bạn có chắc chắn muốn bật không?";
+    speakerConfirmModal.classList.remove("hidden");
+  }
+
   speakerModeBtn.addEventListener("click", () => {
     unlockAudioPlayback();
-    if (isMobile) {
-      if (deafened || !speakerLoud) {
-        speakerModalTitle.textContent = "Bật loa ngoài?";
-        speakerModalDesc.textContent =
-          "Âm thanh cuộc gọi sẽ phát lớn ra loa ngoài. Bạn có chắc chắn muốn bật không?";
-        speakerConfirmModal.classList.remove("hidden");
-      } else {
-        speakerLoud = false;
-        applyIOSAudioRoute(false);
-        applySpeakerSettingsAllPeers();
-        showToast("Đã chuyển về Loa trong");
-      }
+    if (!speakerOn) {
+      openSpeakerConfirm();
     } else {
-      if (!deafened) {
-        deafened = true;
-        applySpeakerSettingsAllPeers();
-        showToast("Đã tắt loa nghe trên máy tính");
-      } else {
-        speakerModalTitle.textContent = "Bật loa nghe?";
-        speakerModalDesc.textContent =
-          "Âm thanh cuộc gọi sẽ phát lại ra loa / tai nghe máy tính. Xác nhận bật?";
-        speakerConfirmModal.classList.remove("hidden");
-      }
+      speakerOn = false;
+      applySpeakerSettingsAllPeers();
+      showToast("Đã tắt loa nghe");
     }
+  });
+
+  speakerOffBanner.addEventListener("click", () => {
+    unlockAudioPlayback();
+    openSpeakerConfirm();
   });
 
   cancelSpeakerBtn.addEventListener("click", () => {
@@ -1659,23 +1624,13 @@
 
   confirmSpeakerBtn.addEventListener("click", () => {
     speakerConfirmModal.classList.add("hidden");
-    deafened = false;
-    if (isMobile) {
-      speakerLoud = true;
-      applyIOSAudioRoute(true);
-    }
+    speakerOn = true;
     applySpeakerSettingsAllPeers();
     unlockAudioPlayback();
-    showToast(
-      isIOS
-        ? "Đã bật Loa · Trên iPhone nếu vẫn ở loa trên, chọn AirPlay ở Trung tâm điều khiển"
-        : isMobile
-        ? "Đã bật Loa ngoài"
-        : "Đã bật lại loa nghe"
-    );
+    showToast("Đã bật loa nghe");
   });
 
-  // Audio settings panel (volume, deafen, speaker/mic devices, noise suppression)
+  // Audio settings panel (volume, speaker/mic devices, noise suppression)
   function toggleAudioPanel(forceOpen) {
     const willOpen = typeof forceOpen === "boolean" ? forceOpen : audioPanel.classList.contains("hidden");
     audioPanel.classList.toggle("hidden", !willOpen);
@@ -1689,16 +1644,8 @@
   audioPanelBtn.addEventListener("click", () => toggleAudioPanel());
   closeAudioPanelBtn.addEventListener("click", () => toggleAudioPanel(false));
 
-  deafenBtn.addEventListener("click", () => {
-    unlockAudioPlayback();
-    deafened = !deafened;
-    applySpeakerSettingsAllPeers();
-    showToast(deafened ? "Đã tắt tiếng nghe từ phòng" : "Đã mở lại tiếng nghe");
-  });
-
   volumeSlider.addEventListener("input", () => {
     speakerVolume = Math.max(0, Math.min(1, Number(volumeSlider.value) / 100));
-    if (speakerVolume > 0 && deafened) deafened = false;
     applySpeakerSettingsAllPeers();
   });
 
@@ -1771,7 +1718,7 @@
 
     if (isIOS) {
       iosVolumeNote.classList.remove("hidden");
-      volumeSlider.classList.add("hidden");
+      if (volumeSliderRow) volumeSliderRow.classList.add("hidden");
       if (volumeLabelRow) volumeLabelRow.classList.add("hidden");
     }
     applySpeakerSettingsAllPeers();

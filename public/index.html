@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>VoiceLite · Gọi thoại siêu nhẹ</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/style.css?v=6" />
+  <link rel="stylesheet" href="/style.css?v=7" />
 </head>
 <body>
   <main class="app">
@@ -53,11 +53,11 @@
       </div>
 
       <details class="tips">
-        <summary>Chế độ tiết kiệm pin kiểu Discord &amp; lưu ý iOS</summary>
+        <summary>Chế độ tiết kiệm pin kiểu Discord &amp; hướng dẫn nhanh</summary>
         <ul>
           <li>Nền đen thuần AMOLED + tự ngắt bộ đếm giao diện khi khoá màn hình để tiết kiệm pin như Discord.</li>
-          <li><strong>Tắt mic</strong> chỉ tắt micro của bạn — bạn vẫn nghe bên kia nói bình thường (trừ khi bên kia tắt mic hoặc bạn chọn <em>Tắt tiếng nghe</em> trong mục Chỉnh âm).</li>
-          <li>Nút <strong>Bật loa</strong> có bước xác nhận lại để tránh bấm nhầm phát lớn ra ngoài.</li>
+          <li><strong>Tắt mic</strong> chỉ tắt micro của bạn — bạn vẫn nghe bên kia nói bình thường (trừ khi bên kia tắt mic hoặc bạn tắt loa).</li>
+          <li>Mặc định khi vào phòng <strong>Loa sẽ tắt sẵn</strong> để tránh phát tiếng bất ngờ; bấm <strong>Bật loa</strong> sẽ có bước xác nhận 1 lần.</li>
         </ul>
       </details>
     </section>
@@ -85,6 +85,9 @@
       <button id="unlock-audio-btn" type="button" class="banner banner-action hidden">
         🔊 Bấm vào đây để bật âm thanh cuộc gọi
       </button>
+      <button id="speaker-off-banner" type="button" class="banner banner-warn hidden">
+        🔇 Loa đang tắt — Bấm vào đây hoặc nút Bật loa bên dưới để nghe
+      </button>
       <button id="resume-mic-btn" type="button" class="banner banner-action hidden">
         🎙️ Người kia đã vào — Bấm để bật micro nói chuyện
       </button>
@@ -109,22 +112,21 @@
           <button id="close-audio-panel-btn" type="button" class="btn-tiny">Đóng</button>
         </div>
 
-        <!-- Âm lượng & Tắt tiếng nghe (Deafen kiểu Discord) -->
+        <!-- Âm lượng nghe -->
         <div class="panel-block">
           <div id="volume-label-row" class="panel-row">
-            <label for="volume-slider">Âm lượng nghe</label>
+            <label for="volume-slider">Âm lượng loa nghe</label>
             <span id="volume-value" class="value-chip">100%</span>
           </div>
-          <div class="volume-row">
-            <button id="deafen-btn" type="button" class="btn-tiny" aria-pressed="false">🎧 Đang nghe</button>
+          <div id="volume-slider-row" class="volume-row">
             <input id="volume-slider" type="range" min="0" max="100" step="5" value="100" />
           </div>
           <div id="ios-volume-note" class="panel-note hidden">
-            iPhone: chỉnh to/nhỏ bằng nút âm lượng cạnh máy khi đang gọi (nút <strong>Tắt tiếng nghe</strong> hoạt động ngay).
+            Trên iPhone: chỉnh độ lớn bằng nút cứng bên hông máy (đeo tai nghe / AirPods nếu muốn nghe riêng tư).
           </div>
         </div>
 
-        <!-- Đầu ra Loa (Loa trong / Loa ngoài / Tai nghe) -->
+        <!-- Đầu ra Loa (PC / trình duyệt hỗ trợ) -->
         <div class="panel-block">
           <div class="panel-row">
             <label for="output-device-select">Đầu ra âm thanh (Loa / Tai nghe)</label>
@@ -171,8 +173,8 @@
         </button>
 
         <button id="speaker-mode-btn" type="button" class="ctrl-btn" aria-pressed="false">
-          <span class="ctrl-icon" id="speaker-mode-icon">🔈</span>
-          <span class="ctrl-label" id="speaker-mode-label">Loa trong</span>
+          <span class="ctrl-icon" id="speaker-mode-icon">🔇</span>
+          <span class="ctrl-label" id="speaker-mode-label">Bật loa</span>
         </button>
 
         <button id="audio-panel-btn" type="button" class="ctrl-btn" aria-pressed="false">
@@ -187,12 +189,12 @@
       </footer>
     </section>
 
-    <!-- Hộp xác nhận khi bấm Bật loa ngoài -->
+    <!-- Hộp xác nhận khi bấm Bật loa -->
     <div id="speaker-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="speaker-modal-title">
       <div class="modal-card">
-        <h2 id="speaker-modal-title">Bật loa ngoài?</h2>
+        <h2 id="speaker-modal-title">Bật loa nghe?</h2>
         <p id="speaker-modal-desc" class="modal-desc">
-          Âm thanh cuộc gọi sẽ phát lớn ra loa. Bạn có chắc chắn muốn bật loa ngoài không?
+          Âm thanh cuộc gọi sẽ phát ra loa / tai nghe của bạn. Bạn có chắc chắn muốn bật không?
         </p>
         <div class="modal-actions">
           <button id="cancel-speaker-btn" type="button" class="btn-secondary">Huỷ</button>
@@ -205,6 +207,6 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>
