@@ -749,20 +749,20 @@ button {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: #48484a;
+  border: 1px solid #636366;
   transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
 .mask-trigger:hover .mask-trigger-dot,
 .mask-trigger:active .mask-trigger-dot {
-  background: rgba(255, 255, 255, 0.65);
-  transform: scale(1.15);
+  background: #8e8e93;
+  transform: scale(1.12);
 }
 
 .mask-trigger[aria-pressed="true"] .mask-trigger-dot {
-  background: rgba(251, 146, 60, 0.55);
-  border-color: rgba(251, 146, 60, 0.8);
+  background: #636366;
+  border-color: #8e8e93;
 }
 
 .privacy-mask {
