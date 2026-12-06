@@ -1,0 +1,10 @@
+{
+  "name": "VoiceLite - Gọi thoại siêu nhẹ",
+  "short_name": "VoiceLite",
+  "description": "Gọi thoại 1-1 và nhóm nhỏ siêu nhẹ, không camera, tối ưu pin cho iOS & Android",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090c10",
+  "theme_color": "#090c10",
+  "orientation": "portrait"
+}

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#090c10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>VoiceLite · Gọi thoại siêu nhẹ</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="app">
+    <!-- Banner cảnh báo hệ thống (HTTPS / chưa cấu hình env) -->
+    <div id="system-banner" class="banner banner-warn hidden" role="alert"></div>
+
+    <!-- Màn hình sảnh chờ -->
+    <section id="lobby-view" class="card">
+      <header class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
+        </div>
+        <div>
+          <h1>VoiceLite</h1>
+          <p class="subtitle">Chỉ gọi thoại · Không camera · Tiết kiệm pin</p>
+        </div>
+      </header>
+
+      <div class="form-group">
+        <label for="name-input">Tên của bạn</label>
+        <input id="name-input" type="text" maxlength="24" placeholder="Ví dụ: Minh" autocomplete="nickname" />
+      </div>
+
+      <div class="form-group">
+        <label for="room-input">Mã phòng (để trống để tự tạo mã mới)</label>
+        <div class="input-row">
+          <input id="room-input" type="text" maxlength="32" placeholder="Ví dụ: 482-915" autocomplete="off" autocapitalize="none" spellcheck="false" />
+          <button id="random-room-btn" type="button" class="btn-ghost" title="Tạo mã ngẫu nhiên">Ngẫu nhiên</button>
+        </div>
+      </div>
+
+      <button id="join-btn" type="button" class="btn-primary">
+        Tạo phòng &amp; Vào gọi
+      </button>
+
+      <div class="mode-footer">
+        <span id="backend-badge" class="pill pill-muted">Đang kiểm tra kết nối...</span>
+      </div>
+
+      <details class="tips">
+        <summary>Mẹo tiết kiệm pin &amp; lưu ý trên iOS</summary>
+        <ul>
+          <li>Phòng giữ mở ngay cả khi người kia thoát ra — bạn vẫn ở lại chờ và mic sẽ tự tạm nghỉ để tiết kiệm pin.</li>
+          <li>Trên iOS, biểu tượng micro màu cam ở góc trên do hệ điều hành Apple bắt buộc hiển thị khi mic đang mở (không web nào ẩn được lúc đang thu âm).</li>
+          <li>Để tắt biểu tượng đó lúc không nói, hãy bấm <strong>Tắt mic</strong> hoặc bật chế độ <strong>Nhấn để nói</strong> — web sẽ nhả hẳn micro phần cứng.</li>
+        </ul>
+      </details>
+    </section>
+
+    <!-- Màn hình trong phòng gọi -->
+    <section id="call-view" class="call-layout hidden">
+      <header class="call-header">
+        <div class="room-meta">
+          <span class="room-label">PHÒNG</span>
+          <strong id="room-code-display" class="room-code">---</strong>
+        </div>
+        <div class="header-actions">
+          <button id="share-btn" type="button" class="btn-small">Gửi link</button>
+        </div>
+      </header>
+
+      <div class="status-strip">
+        <span id="call-status-dot" class="dot dot-wait"></span>
+        <span id="call-status-text">Đang kết nối phòng...</span>
+        <span id="call-timer" class="timer hidden">00:00</span>
+      </div>
+
+      <!-- Các banner hành động nhanh (chỉ hiện khi cần) -->
+      <button id="unlock-audio-btn" type="button" class="banner banner-action hidden">
+        🔊 Bấm vào đây để bật âm thanh cuộc gọi
+      </button>
+      <button id="resume-mic-btn" type="button" class="banner banner-action hidden">
+        🎙️ Người kia đã vào — Bấm để bật micro nói chuyện
+      </button>
+
+      <!-- Thẻ thông báo khi đứng chờ một mình -->
+      <div id="waiting-card" class="waiting-card hidden">
+        <div class="waiting-pulse" aria-hidden="true"></div>
+        <p class="waiting-title">Đang chờ người kia tham gia...</p>
+        <p class="waiting-desc">
+          Phòng vẫn giữ mở liên tục. Micro đã tự tạm nghỉ để đỡ tốn pin (và tắt icon mic trên iOS) cho tới khi có người vào.
+        </p>
+        <button id="waiting-copy-btn" type="button" class="btn-secondary">Sao chép link mời gọi</button>
+      </div>
+
+      <!-- Danh sách người trong phòng -->
+      <div id="peers-grid" class="peers-grid" aria-live="polite"></div>
+
+      <!-- Thanh Nhấn để nói (chỉ hiện khi bật chế độ PTT) -->
+      <div id="ptt-wrap" class="ptt-wrap hidden">
+        <button id="ptt-hold-btn" type="button" class="ptt-hold-btn">
+          Giữ để nói · Thả ra sẽ ngắt hẳn mic
+        </button>
+      </div>
+
+      <!-- Thanh điều khiển dưới cùng -->
+      <footer class="controls">
+        <button id="mute-btn" type="button" class="ctrl-btn" aria-pressed="false">
+          <span class="ctrl-icon" id="mute-icon">🎙️</span>
+          <span class="ctrl-label" id="mute-label">Đang mở mic</span>
+        </button>
+
+        <button id="ptt-toggle-btn" type="button" class="ctrl-btn" aria-pressed="false">
+          <span class="ctrl-icon">📻</span>
+          <span class="ctrl-label" id="ptt-label">Nhấn để nói</span>
+        </button>
+
+        <button id="leave-btn" type="button" class="ctrl-btn ctrl-danger">
+          <span class="ctrl-icon">📞</span>
+          <span class="ctrl-label">Rời phòng</span>
+        </button>
+      </footer>
+    </section>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <div id="remote-audios" class="sr-only" aria-hidden="true"></div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
