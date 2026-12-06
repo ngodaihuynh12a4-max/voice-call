@@ -30,8 +30,6 @@
   const shareBtn = $("share-btn");
   const callStatusDot = $("call-status-dot");
   const callStatusText = $("call-status-text");
-  const latencyBadge = $("latency-badge");
-  const callTimerEl = $("call-timer");
   const unlockAudioBtn = $("unlock-audio-btn");
   const speakerOffBanner = $("speaker-off-banner");
   const resumeMicBtn = $("resume-mic-btn");
@@ -624,7 +622,7 @@
     }
   }
 
-  // Call status & timer
+  // Static zero-timer call status (no counting seconds, no ping polling)
   function updateCallStatusUI() {
     const count = peers.size;
     waitingCard.classList.toggle("hidden", count > 0);
@@ -633,7 +631,6 @@
     if (count === 0) {
       callStatusDot.className = "chip-dot";
       callStatusText.textContent = "Đang chờ người tham gia...";
-      stopCallTimer();
       return;
     }
 
@@ -644,32 +641,14 @@
 
     if (connectedCount > 0) {
       callStatusDot.className = "chip-dot ok";
-      callStatusText.textContent = count === 1 ? "" : `${count + 1} người trong phòng`;
-      startCallTimer();
+      callStatusText.textContent = count === 1 ? "Đã kết nối" : `Đã kết nối · ${count + 1} người`;
     } else {
       callStatusDot.className = "chip-dot";
       callStatusText.textContent = "Đang kết nối âm thanh...";
     }
   }
 
-  function startCallTimer() {
-    if (callStartedAt) return;
-    callStartedAt = Date.now();
-    callTimerEl.textContent = "00:00";
-    callTimerEl.classList.remove("hidden");
-    callTimerInterval = setInterval(() => {
-      const sec = Math.floor((Date.now() - callStartedAt) / 1000);
-      callTimerEl.textContent = formatDuration(sec);
-    }, 1000);
-  }
-
-  function stopCallTimer() {
-    callStartedAt = null;
-    clearInterval(callTimerInterval);
-    callTimerInterval = null;
-    callTimerEl.classList.add("hidden");
-    latencyBadge.classList.add("hidden");
-  }
+  function stopCallTimer() {}
 
   // Render iOS Phone / FaceTime Audio stage (large hero for 1-on-1/waiting, clean circles for group)
   function renderPeers() {
@@ -1620,26 +1599,11 @@
   let maskActive = false;
 
   function syncUiTimers() {
-    const pauseUi = document.hidden || maskActive;
-    if (pauseUi || !inCall) {
-      stopStatsPolling();
-      clearInterval(callTimerInterval);
-      callTimerInterval = null;
-      return;
-    }
+    if (document.hidden || maskActive || !inCall) return;
     if (micAudioCtx && micAudioCtx.state === "suspended") {
       micAudioCtx.resume().catch(() => {});
     }
     updateMicGain();
-    if (peers.size > 0) startStatsPolling();
-    if (callStartedAt && !callTimerInterval) {
-      const sec = Math.floor((Date.now() - callStartedAt) / 1000);
-      callTimerEl.textContent = formatDuration(sec);
-      callTimerInterval = setInterval(() => {
-        const s = Math.floor((Date.now() - callStartedAt) / 1000);
-        callTimerEl.textContent = formatDuration(s);
-      }, 1000);
-    }
     renderPeers();
   }
 

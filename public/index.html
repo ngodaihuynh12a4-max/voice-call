@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Gọi thoại</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/ios.css?v=13" />
+  <link rel="stylesheet" href="/ios.css?v=14" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt màn hình AI Training ở góc trên cùng bên trái -->
@@ -70,17 +70,12 @@
             <polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>
           </svg>
         </button>
-
-        <div class="top-right">
-          <span id="latency-badge" class="latency-text hidden"></span>
-        </div>
       </header>
 
       <div class="call-stage">
         <div id="peers-grid" class="peers-stage" aria-live="polite"></div>
 
         <div class="hero-meta">
-          <div id="call-timer" class="hero-timer hidden">00:00</div>
           <div id="call-status-text" class="hero-status">Đang kết nối...</div>
         </div>
 
@@ -236,6 +231,6 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/app.js?v=13"></script>
+  <script src="/app.js?v=14"></script>
 </body>
 </html>
