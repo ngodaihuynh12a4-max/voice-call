@@ -23,7 +23,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 const EMBED_INDEX: &str = include_str!("../public/index.html");
-const EMBED_STYLE: &str = include_str!("../public/style.css");
+const EMBED_STYLE: &str = include_str!("../public/ios.css");
 const EMBED_APP_JS: &str = include_str!("../public/app.js");
 const EMBED_MANIFEST: &str = include_str!("../public/manifest.json");
 
@@ -203,7 +203,7 @@ async fn index_handler() -> Response {
 }
 
 async fn style_handler() -> Response {
-    serve_asset("style.css", "text/css; charset=utf-8", EMBED_STYLE).await
+    serve_asset("ios.css", "text/css; charset=utf-8", EMBED_STYLE).await
 }
 
 async fn app_js_handler() -> Response {
@@ -507,6 +507,7 @@ fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(index_handler))
         .route("/r/{room}", get(index_handler))
+        .route("/ios.css", get(style_handler))
         .route("/style.css", get(style_handler))
         .route("/app.js", get(app_js_handler))
         .route("/manifest.json", get(manifest_handler))

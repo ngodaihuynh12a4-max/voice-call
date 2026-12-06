@@ -11,7 +11,20 @@
   const roomInput = $("room-input");
   const randomRoomBtn = $("random-room-btn");
   const joinBtn = $("join-btn");
+  const backendDot = $("backend-dot");
   const backendBadge = $("backend-badge");
+
+  // Clean SF-style SVG icons (zero emojis)
+  const SVG_MIC_ON =
+    '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+  const SVG_MIC_OFF =
+    '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+  const SVG_SPEAKER_ON =
+    '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  const SVG_SPEAKER_OFF =
+    '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  const SVG_MUTE_BADGE =
+    '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M5 10v2a7 7 0 0 0 12 5"/></svg>';
 
   const roomCodeDisplay = $("room-code-display");
   const shareBtn = $("share-btn");
@@ -431,9 +444,8 @@
       }
     }
     speakerModeBtn.setAttribute("aria-pressed", String(speakerOn));
-    speakerModeBtn.classList.toggle("active-ok", speakerOn);
-    speakerModeBtn.classList.toggle("active-warn", !speakerOn);
-    speakerModeIcon.textContent = speakerOn ? "🔊" : "🔇";
+    speakerModeBtn.classList.toggle("is-inverted", speakerOn);
+    speakerModeIcon.innerHTML = speakerOn ? SVG_SPEAKER_ON : SVG_SPEAKER_OFF;
     speakerModeLabel.textContent = speakerOn ? "Tắt loa" : "Bật loa";
 
     speakerOffBanner.classList.toggle("hidden", !inCall || speakerOn || peers.size === 0);
@@ -601,28 +613,16 @@
 
   function syncMicControlsUI() {
     const hasMic = Boolean(getRawAudioTrack());
-    const waitingAlone = peers.size === 0;
 
     muteBtn.setAttribute("aria-pressed", String(userMuted));
+    muteBtn.classList.toggle("is-inverted", userMuted);
+    muteIcon.innerHTML = userMuted ? SVG_MIC_OFF : SVG_MIC_ON;
     if (userMuted) {
-      muteBtn.classList.remove("active-ok");
-      muteBtn.classList.add("active-warn");
-      muteIcon.textContent = "🔇";
       muteLabel.textContent = "Đã tắt mic";
     } else if (!hasMic) {
-      muteBtn.classList.remove("active-ok");
-      muteBtn.classList.add("active-warn");
-      muteIcon.textContent = "🎙️";
-      muteLabel.textContent = "Chạm mở mic";
-    } else if (waitingAlone) {
-      muteBtn.classList.remove("active-ok", "active-warn");
-      muteIcon.textContent = "🎙️";
-      muteLabel.textContent = "Mic sẵn sàng";
+      muteLabel.textContent = "Mở mic";
     } else {
-      muteBtn.classList.remove("active-warn");
-      muteBtn.classList.add("active-ok");
-      muteIcon.textContent = "🎙️";
-      muteLabel.textContent = "Đang mở mic";
+      muteLabel.textContent = "Tắt mic";
     }
   }
 
@@ -633,8 +633,8 @@
     speakerOffBanner.classList.toggle("hidden", !inCall || speakerOn || count === 0);
 
     if (count === 0) {
-      callStatusDot.className = "dot dot-wait";
-      callStatusText.textContent = "Đang chờ người kia vào phòng...";
+      callStatusDot.className = "chip-dot";
+      callStatusText.textContent = "Đang chờ người tham gia...";
       stopCallTimer();
       return;
     }
@@ -645,12 +645,12 @@
     }
 
     if (connectedCount > 0) {
-      callStatusDot.className = "dot dot-ok";
-      callStatusText.textContent = `Đã kết nối (${count + 1} người)`;
+      callStatusDot.className = "chip-dot ok";
+      callStatusText.textContent = count === 1 ? "" : `${count + 1} người trong phòng`;
       startCallTimer();
     } else {
-      callStatusDot.className = "dot dot-wait";
-      callStatusText.textContent = "Đang thiết lập âm thanh...";
+      callStatusDot.className = "chip-dot";
+      callStatusText.textContent = "Đang kết nối âm thanh...";
     }
   }
 
@@ -673,67 +673,93 @@
     latencyBadge.classList.add("hidden");
   }
 
-  // Render participant cards
+  // Render iOS Phone / FaceTime Audio stage (large hero for 1-on-1/waiting, clean circles for group)
   function renderPeers() {
-    const cards = [];
+    const items = [];
     const hasMic = Boolean(getRawAudioTrack());
     const myActive = hasMic && !userMuted;
-    const myStatusText = userMuted
-      ? "Đã tắt mic"
-      : !hasMic
-      ? "Chạm mở mic"
-      : peers.size === 0
-      ? "Mic sẵn sàng"
-      : "Đang mở mic";
 
-    cards.push({
-      id: myPeerId || "me",
-      name: `${myName} (Bạn)`,
-      initials: initialsOf(myName),
-      speaking: selfSpeaking && myActive && peers.size > 0,
-      statusText: myStatusText,
-      statusClass: myActive ? "connected" : "muted",
-    });
-
-    for (const peer of peers.values()) {
-      let statusText = "Đang kết nối...";
-      let statusClass = "";
-      if (peer.connState === "connected") {
-        statusText = peer.muted ? "Đã tắt mic" : "Đang nghe / nói";
-        statusClass = peer.muted ? "muted" : "connected";
-      } else if (peer.connState === "failed" || peer.connState === "disconnected") {
-        statusText = "Đang nối lại...";
-      }
-
-      cards.push({
-        id: peer.id,
+    if (peers.size === 0) {
+      items.push({
+        hero: true,
+        name: myName || "Bạn",
+        initials: initialsOf(myName),
+        speaking: false,
+        muted: userMuted,
+        subText: userMuted ? "Mic đang tắt" : "",
+      });
+    } else if (peers.size === 1) {
+      const peer = peers.values().next().value;
+      const subText =
+        peer.connState === "connected"
+          ? peer.muted
+            ? "Đang tắt mic"
+            : ""
+          : peer.connState === "failed" || peer.connState === "disconnected"
+          ? "Đang nối lại..."
+          : "";
+      items.push({
+        hero: true,
         name: peer.name,
         initials: initialsOf(peer.name),
         speaking: peer.speaking && !peer.muted,
-        statusText,
-        statusClass,
+        muted: peer.muted,
+        subText,
       });
+    } else {
+      items.push({
+        hero: false,
+        name: `${myName} (Bạn)`,
+        initials: initialsOf(myName),
+        speaking: selfSpeaking && myActive,
+        muted: userMuted || !hasMic,
+        subText: userMuted ? "Đã tắt mic" : "",
+      });
+      for (const peer of peers.values()) {
+        items.push({
+          hero: false,
+          name: peer.name,
+          initials: initialsOf(peer.name),
+          speaking: peer.speaking && !peer.muted,
+          muted: peer.muted,
+          subText:
+            peer.connState === "connected"
+              ? peer.muted
+                ? "Đã tắt mic"
+                : ""
+              : "Đang kết nối...",
+        });
+      }
     }
 
     peersGrid.innerHTML = "";
-    for (const item of cards) {
-      const card = document.createElement("div");
-      card.className = `peer-card${item.speaking ? " speaking" : ""}`;
+    for (const item of items) {
+      const node = document.createElement("div");
+      node.className = `peer-node${item.hero ? " hero" : ""}${item.speaking ? " speaking" : ""}`;
 
       const avatar = document.createElement("div");
       avatar.className = "peer-avatar";
       avatar.textContent = item.initials;
 
+      if (item.muted) {
+        const badge = document.createElement("span");
+        badge.className = "peer-mute-dot";
+        badge.innerHTML = SVG_MUTE_BADGE;
+        avatar.appendChild(badge);
+      }
+
       const name = document.createElement("div");
       name.className = "peer-name";
       name.textContent = item.name;
 
-      const state = document.createElement("div");
-      state.className = `peer-state ${item.statusClass}`;
-      state.textContent = item.statusText;
-
-      card.append(avatar, name, state);
-      peersGrid.appendChild(card);
+      node.append(avatar, name);
+      if (item.subText) {
+        const sub = document.createElement("div");
+        sub.className = "peer-sub";
+        sub.textContent = item.subText;
+        node.appendChild(sub);
+      }
+      peersGrid.appendChild(node);
     }
   }
 
@@ -819,10 +845,7 @@
       }
 
       if (bestRttMs !== null || bestJbMs !== null) {
-        const parts = [];
-        if (bestRttMs !== null) parts.push(`Ping ${bestRttMs}ms`);
-        if (bestJbMs !== null) parts.push(`Đệm ${bestJbMs}ms`);
-        latencyBadge.textContent = parts.join(" · ");
+        latencyBadge.textContent = bestRttMs !== null ? `${bestRttMs} ms` : `${bestJbMs} ms`;
         latencyBadge.classList.remove("hidden");
       }
 
@@ -1427,7 +1450,7 @@
     lobbyView.classList.add("hidden");
     callView.classList.remove("hidden");
     roomCodeDisplay.textContent = roomId;
-    callStatusDot.className = "dot dot-wait";
+    callStatusDot.className = "chip-dot";
     callStatusText.textContent = "Đang vào phòng...";
     waitingCard.classList.add("hidden");
     applySpeakerSettingsAllPeers();
@@ -1478,8 +1501,8 @@
       },
       onReconnecting() {
         if (!inCall) return;
-        callStatusDot.className = "dot dot-wait";
-        callStatusText.textContent = "Mạng chập chờn · Đang kết nối lại...";
+        callStatusDot.className = "chip-dot";
+        callStatusText.textContent = "Đang kết nối lại...";
       },
       onError(message) {
         showToast(message);
@@ -1519,7 +1542,7 @@
     unlockAudioBtn.classList.add("hidden");
     resumeMicBtn.classList.add("hidden");
     audioPanel.classList.add("hidden");
-    audioPanelBtn.classList.remove("active-ok");
+    audioPanelBtn.classList.remove("is-inverted");
     audioPanelBtn.setAttribute("aria-pressed", "false");
     callView.classList.add("hidden");
     lobbyView.classList.remove("hidden");
@@ -1556,8 +1579,8 @@
 
   function updateJoinBtnText() {
     joinBtn.textContent = sanitizeRoom(roomInput.value)
-      ? "Vào phòng gọi"
-      : "Tạo phòng & Vào gọi";
+      ? "Vào phòng"
+      : "Tạo phòng & Gọi";
   }
 
   roomInput.addEventListener("input", updateJoinBtnText);
@@ -1630,11 +1653,11 @@
     showToast("Đã bật loa nghe");
   });
 
-  // Audio settings panel (volume, speaker/mic devices, noise suppression)
+  // Audio settings bottom sheet (volume, speaker/mic devices, noise suppression)
   function toggleAudioPanel(forceOpen) {
     const willOpen = typeof forceOpen === "boolean" ? forceOpen : audioPanel.classList.contains("hidden");
     audioPanel.classList.toggle("hidden", !willOpen);
-    audioPanelBtn.classList.toggle("active-ok", willOpen);
+    audioPanelBtn.classList.toggle("is-inverted", willOpen);
     audioPanelBtn.setAttribute("aria-pressed", String(willOpen));
     if (willOpen) {
       refreshAudioDevices();
@@ -1643,6 +1666,9 @@
 
   audioPanelBtn.addEventListener("click", () => toggleAudioPanel());
   closeAudioPanelBtn.addEventListener("click", () => toggleAudioPanel(false));
+  audioPanel.addEventListener("click", (e) => {
+    if (e.target === audioPanel) toggleAudioPanel(false);
+  });
 
   volumeSlider.addEventListener("input", () => {
     speakerVolume = Math.max(0, Math.min(1, Number(volumeSlider.value) / 100));
@@ -1740,19 +1766,19 @@
     }
 
     if (appConfig.mode === "supabase") {
-      backendBadge.className = "pill pill-ok";
-      backendBadge.textContent = "Sẵn sàng · Vercel + Supabase Realtime";
+      if (backendDot) backendDot.className = "status-dot-sm ok";
+      backendBadge.textContent = "Đã sẵn sàng";
     } else if (appConfig.mode === "unconfigured") {
-      backendBadge.className = "pill pill-warn";
-      backendBadge.textContent = "Thiếu cấu hình Supabase";
+      if (backendDot) backendDot.className = "status-dot-sm warn";
+      backendBadge.textContent = "Chưa cấu hình máy chủ";
       const missing = (appConfig.missing || ["SUPABASE_URL", "SUPABASE_ANON_KEY"]).join(", ");
       showSystemBanner(
         `Chưa có biến môi trường trên Vercel: ${missing}. Hãy thêm trong Vercel Project Settings -> Environment Variables rồi Redeploy.`
       );
       joinBtn.disabled = true;
     } else {
-      backendBadge.className = "pill pill-ok";
-      backendBadge.textContent = "Sẵn sàng · Rust Axum WebSocket";
+      if (backendDot) backendDot.className = "status-dot-sm ok";
+      backendBadge.textContent = "Máy chủ cục bộ sẵn sàng";
     }
   }
 

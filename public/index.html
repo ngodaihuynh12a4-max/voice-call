@@ -6,199 +6,208 @@
   <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>VoiceLite · Gọi thoại siêu nhẹ</title>
+  <title>Gọi thoại</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/style.css?v=7" />
+  <link rel="stylesheet" href="/ios.css?v=8" />
 </head>
 <body>
   <main class="app">
-    <!-- Banner cảnh báo hệ thống (HTTPS / chưa cấu hình env) -->
-    <div id="system-banner" class="banner banner-warn hidden" role="alert"></div>
+    <div id="system-banner" class="sys-banner hidden" role="alert"></div>
 
-    <!-- Màn hình sảnh chờ -->
-    <section id="lobby-view" class="card">
-      <header class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-            <line x1="12" y1="19" x2="12" y2="22"/>
+    <!-- Sảnh chờ (iOS Inset Grouped) -->
+    <section id="lobby-view" class="lobby">
+      <header class="lobby-head">
+        <div class="lobby-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
           </svg>
         </div>
-        <div>
-          <h1>VoiceLite</h1>
-          <p class="subtitle">Chỉ gọi thoại · Không camera · Tiết kiệm pin</p>
-        </div>
+        <h1>Gọi thoại</h1>
+        <p class="lobby-sub">Nhập mã phòng hoặc tạo mới để gọi ngay</p>
       </header>
 
-      <div class="form-group">
-        <label for="name-input">Tên của bạn</label>
-        <input id="name-input" type="text" maxlength="24" placeholder="Ví dụ: Minh" autocomplete="nickname" />
-      </div>
-
-      <div class="form-group">
-        <label for="room-input">Mã phòng (để trống để tự tạo mã mới)</label>
-        <div class="input-row">
-          <input id="room-input" type="text" maxlength="32" placeholder="Ví dụ: 482-915" autocomplete="off" autocapitalize="none" spellcheck="false" />
-          <button id="random-room-btn" type="button" class="btn-ghost" title="Tạo mã ngẫu nhiên">Ngẫu nhiên</button>
+      <div class="ios-group">
+        <div class="ios-field">
+          <label for="name-input">Tên</label>
+          <input id="name-input" type="text" maxlength="24" placeholder="Tên của bạn" autocomplete="nickname" />
+        </div>
+        <div class="ios-field">
+          <label for="room-input">Phòng</label>
+          <input id="room-input" type="text" maxlength="32" placeholder="Tự tạo nếu để trống" autocomplete="off" autocapitalize="none" spellcheck="false" />
+          <button id="random-room-btn" type="button" class="inline-icon-btn" title="Tạo mã ngẫu nhiên" aria-label="Tạo mã ngẫu nhiên">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/>
+              <polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/>
+              <line x1="4" y1="4" x2="9" y2="9"/>
+            </svg>
+          </button>
         </div>
       </div>
 
-      <button id="join-btn" type="button" class="btn-primary">
-        Tạo phòng &amp; Vào gọi
+      <button id="join-btn" type="button" class="btn-call-primary">
+        Tạo phòng &amp; Gọi
       </button>
 
-      <div class="mode-footer">
-        <span id="backend-badge" class="pill pill-muted">Đang kiểm tra kết nối...</span>
+      <div class="lobby-status">
+        <span id="backend-dot" class="status-dot-sm"></span>
+        <span id="backend-badge">Đang kiểm tra kết nối...</span>
       </div>
-
-      <details class="tips">
-        <summary>Chế độ tiết kiệm pin kiểu Discord &amp; hướng dẫn nhanh</summary>
-        <ul>
-          <li>Nền đen thuần AMOLED + tự ngắt bộ đếm giao diện khi khoá màn hình để tiết kiệm pin như Discord.</li>
-          <li><strong>Tắt mic</strong> chỉ tắt micro của bạn — bạn vẫn nghe bên kia nói bình thường (trừ khi bên kia tắt mic hoặc bạn tắt loa).</li>
-          <li>Mặc định khi vào phòng <strong>Loa sẽ tắt sẵn</strong> để tránh phát tiếng bất ngờ; bấm <strong>Bật loa</strong> sẽ có bước xác nhận 1 lần.</li>
-        </ul>
-      </details>
     </section>
 
-    <!-- Màn hình trong phòng gọi -->
-    <section id="call-view" class="call-layout hidden">
-      <header class="call-header">
-        <div class="room-meta">
-          <span class="room-label">PHÒNG</span>
-          <strong id="room-code-display" class="room-code">---</strong>
-        </div>
-        <div class="header-actions">
-          <button id="share-btn" type="button" class="btn-small">Gửi link</button>
+    <!-- Màn hình cuộc gọi (iOS Phone / FaceTime Audio) -->
+    <section id="call-view" class="call-screen hidden">
+      <header class="call-top">
+        <button id="share-btn" type="button" class="room-chip" title="Chia sẻ liên kết phòng">
+          <span id="call-status-dot" class="chip-dot"></span>
+          <span id="room-code-display">---</span>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </button>
+
+        <div class="top-right">
+          <span id="latency-badge" class="latency-text hidden"></span>
         </div>
       </header>
 
-      <div class="status-strip">
-        <span id="call-status-dot" class="dot dot-wait"></span>
-        <span id="call-status-text">Đang kết nối phòng...</span>
-        <span id="latency-badge" class="latency-badge hidden"></span>
-        <span id="call-timer" class="timer hidden">00:00</span>
+      <div class="call-stage">
+        <div id="peers-grid" class="peers-stage" aria-live="polite"></div>
+
+        <div class="hero-meta">
+          <div id="call-timer" class="hero-timer hidden">00:00</div>
+          <div id="call-status-text" class="hero-status">Đang kết nối...</div>
+        </div>
+
+        <div id="waiting-card" class="waiting-action hidden">
+          <button id="waiting-copy-btn" type="button" class="pill-ghost-btn">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+            <span>Gửi liên kết mời gọi</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Các banner hành động nhanh (chỉ hiện khi cần) -->
-      <button id="unlock-audio-btn" type="button" class="banner banner-action hidden">
-        🔊 Bấm vào đây để bật âm thanh cuộc gọi
-      </button>
-      <button id="speaker-off-banner" type="button" class="banner banner-warn hidden">
-        🔇 Loa đang tắt — Bấm vào đây hoặc nút Bật loa bên dưới để nghe
-      </button>
-      <button id="resume-mic-btn" type="button" class="banner banner-action hidden">
-        🎙️ Người kia đã vào — Bấm để bật micro nói chuyện
-      </button>
-
-      <!-- Thẻ thông báo khi đứng chờ một mình -->
-      <div id="waiting-card" class="waiting-card hidden">
-        <div class="waiting-pulse" aria-hidden="true"></div>
-        <p class="waiting-title">Đang chờ người kia tham gia...</p>
-        <p class="waiting-desc">
-          Phòng vẫn giữ mở liên tục. Micro ở chế độ chờ tiết kiệm năng lượng cho tới khi có người vào.
-        </p>
-        <button id="waiting-copy-btn" type="button" class="btn-secondary">Sao chép link mời gọi</button>
+      <div class="action-stack">
+        <button id="unlock-audio-btn" type="button" class="prompt-pill hidden">
+          Chạm để mở âm thanh cuộc gọi
+        </button>
+        <button id="speaker-off-banner" type="button" class="prompt-pill hidden">
+          Loa đang tắt · Chạm để bật
+        </button>
+        <button id="resume-mic-btn" type="button" class="prompt-pill hidden">
+          Chạm để kích hoạt micro
+        </button>
       </div>
 
-      <!-- Danh sách người trong phòng -->
-      <div id="peers-grid" class="peers-grid" aria-live="polite"></div>
-
-      <!-- Bảng cài đặt Âm thanh & Lọc tiếng ồn -->
-      <section id="audio-panel" class="audio-panel hidden" aria-label="Chỉnh âm và lọc ồn">
-        <div class="panel-header">
-          <strong>Chỉnh âm · Thiết bị · Lọc ồn</strong>
-          <button id="close-audio-panel-btn" type="button" class="btn-tiny">Đóng</button>
-        </div>
-
-        <!-- Âm lượng nghe -->
-        <div class="panel-block">
-          <div id="volume-label-row" class="panel-row">
-            <label for="volume-slider">Âm lượng loa nghe</label>
-            <span id="volume-value" class="value-chip">100%</span>
-          </div>
-          <div id="volume-slider-row" class="volume-row">
-            <input id="volume-slider" type="range" min="0" max="100" step="5" value="100" />
-          </div>
-          <div id="ios-volume-note" class="panel-note hidden">
-            Trên iPhone: chỉnh độ lớn bằng nút cứng bên hông máy (đeo tai nghe / AirPods nếu muốn nghe riêng tư).
-          </div>
-        </div>
-
-        <!-- Đầu ra Loa (PC / trình duyệt hỗ trợ) -->
-        <div class="panel-block">
-          <div class="panel-row">
-            <label for="output-device-select">Đầu ra âm thanh (Loa / Tai nghe)</label>
-          </div>
-          <select id="output-device-select" class="select-input hidden"></select>
-          <div id="output-device-note" class="panel-note"></div>
-        </div>
-
-        <!-- Chọn Micro -->
-        <div class="panel-block">
-          <div class="panel-row">
-            <label for="input-device-select">Micro thu âm</label>
-          </div>
-          <select id="input-device-select" class="select-input">
-            <option value="">Mặc định của máy</option>
-          </select>
-        </div>
-
-        <!-- Lọc tiếng ồn & xử lý giọng nói -->
-        <div class="panel-block">
-          <div class="panel-row">
-            <span class="panel-section-title">Lọc âm &amp; chống ồn</span>
-          </div>
-          <label class="toggle-row">
-            <span>Lọc tiếng ồn nền (quạt, gió, tạp âm)</span>
-            <input id="toggle-ns" type="checkbox" checked />
-          </label>
-          <label class="toggle-row">
-            <span>Khử tiếng vọng loa (chống hú)</span>
-            <input id="toggle-ec" type="checkbox" checked />
-          </label>
-          <label class="toggle-row">
-            <span>Tự cân bằng âm lượng giọng nói</span>
-            <input id="toggle-agc" type="checkbox" checked />
-          </label>
-        </div>
-      </section>
-
-      <!-- Thanh điều khiển dưới cùng kiểu Discord -->
-      <footer class="controls">
-        <button id="mute-btn" type="button" class="ctrl-btn" aria-pressed="false">
-          <span class="ctrl-icon" id="mute-icon">🎙️</span>
-          <span class="ctrl-label" id="mute-label">Đang mở mic</span>
+      <!-- 4 nút tròn chuẩn iOS Phone -->
+      <footer class="call-dock">
+        <button id="mute-btn" type="button" class="dock-item" aria-pressed="false">
+          <span class="dock-circle" id="mute-icon"></span>
+          <span class="dock-label" id="mute-label">Tắt mic</span>
         </button>
 
-        <button id="speaker-mode-btn" type="button" class="ctrl-btn" aria-pressed="false">
-          <span class="ctrl-icon" id="speaker-mode-icon">🔇</span>
-          <span class="ctrl-label" id="speaker-mode-label">Bật loa</span>
+        <button id="speaker-mode-btn" type="button" class="dock-item" aria-pressed="false">
+          <span class="dock-circle" id="speaker-mode-icon"></span>
+          <span class="dock-label" id="speaker-mode-label">Bật loa</span>
         </button>
 
-        <button id="audio-panel-btn" type="button" class="ctrl-btn" aria-pressed="false">
-          <span class="ctrl-icon">🎚️</span>
-          <span class="ctrl-label">Chỉnh âm</span>
+        <button id="audio-panel-btn" type="button" class="dock-item" aria-pressed="false">
+          <span class="dock-circle">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+              <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+              <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+              <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/>
+              <line x1="17" y1="16" x2="23" y2="16"/>
+            </svg>
+          </span>
+          <span class="dock-label">Âm thanh</span>
         </button>
 
-        <button id="leave-btn" type="button" class="ctrl-btn ctrl-danger">
-          <span class="ctrl-icon">📞</span>
-          <span class="ctrl-label">Rời phòng</span>
+        <button id="leave-btn" type="button" class="dock-item is-danger">
+          <span class="dock-circle">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
+              <path d="M23.71 14.37c-3.17-3.01-7.43-4.62-11.71-4.62s-8.54 1.61-11.71 4.62a1 1 0 0 0-.02 1.43l2.48 2.48a1 1 0 0 0 1.38.04c.89-.8 1.9-1.43 2.98-1.88a1 1 0 0 0 .62-.92v-2.46a13.4 13.4 0 0 1 8.54 0v2.46a1 1 0 0 0 .62.92c1.08.45 2.09 1.08 2.98 1.88a1 1 0 0 0 1.38-.04l2.48-2.48a1 1 0 0 0-.02-1.43z"/>
+            </svg>
+          </span>
+          <span class="dock-label">Kết thúc</span>
         </button>
       </footer>
     </section>
 
-    <!-- Hộp xác nhận khi bấm Bật loa -->
+    <!-- iOS Bottom Sheet: Chỉnh âm & Lọc tiếng ồn -->
+    <div id="audio-panel" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Âm thanh">
+      <div class="ios-sheet">
+        <div class="sheet-grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2>Âm thanh</h2>
+          <button id="close-audio-panel-btn" type="button" class="sheet-done">Xong</button>
+        </div>
+
+        <div class="sheet-section">
+          <div class="sheet-row">
+            <div id="volume-label-row" class="sheet-label-row">
+              <label for="volume-slider">Âm lượng loa</label>
+              <span id="volume-value" class="sheet-val">100%</span>
+            </div>
+            <div id="volume-slider-row">
+              <input id="volume-slider" class="sheet-range" type="range" min="0" max="100" step="5" value="100" />
+            </div>
+            <div id="ios-volume-note" class="sheet-note hidden">
+              Chỉnh độ lớn bằng nút âm lượng bên hông iPhone.
+            </div>
+          </div>
+
+          <div class="sheet-row">
+            <div class="sheet-label-row">
+              <label for="output-device-select">Thiết bị phát</label>
+            </div>
+            <select id="output-device-select" class="sheet-select hidden"></select>
+            <div id="output-device-note" class="sheet-note"></div>
+          </div>
+
+          <div class="sheet-row">
+            <div class="sheet-label-row">
+              <label for="input-device-select">Micro</label>
+            </div>
+            <select id="input-device-select" class="sheet-select">
+              <option value="">Mặc định</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sheet-section">
+          <label class="sheet-row-inline">
+            <span>Lọc tiếng ồn nền</span>
+            <input id="toggle-ns" class="ios-switch" type="checkbox" checked />
+          </label>
+          <label class="sheet-row-inline">
+            <span>Khử tiếng vọng loa</span>
+            <input id="toggle-ec" class="ios-switch" type="checkbox" checked />
+          </label>
+          <label class="sheet-row-inline">
+            <span>Tự cân bằng giọng nói</span>
+            <input id="toggle-agc" class="ios-switch" type="checkbox" checked />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- iOS Alert Dialog xác nhận Bật loa -->
     <div id="speaker-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="speaker-modal-title">
-      <div class="modal-card">
-        <h2 id="speaker-modal-title">Bật loa nghe?</h2>
-        <p id="speaker-modal-desc" class="modal-desc">
-          Âm thanh cuộc gọi sẽ phát ra loa / tai nghe của bạn. Bạn có chắc chắn muốn bật không?
-        </p>
-        <div class="modal-actions">
-          <button id="cancel-speaker-btn" type="button" class="btn-secondary">Huỷ</button>
-          <button id="confirm-speaker-btn" type="button" class="btn-primary">Bật loa</button>
+      <div class="ios-alert">
+        <div class="ios-alert-body">
+          <h2 id="speaker-modal-title">Bật loa nghe?</h2>
+          <p id="speaker-modal-desc">
+            Âm thanh cuộc gọi sẽ phát ra loa hoặc tai nghe của bạn.
+          </p>
+        </div>
+        <div class="ios-alert-actions">
+          <button id="cancel-speaker-btn" type="button" class="ios-alert-btn">Huỷ</button>
+          <button id="confirm-speaker-btn" type="button" class="ios-alert-btn">Bật loa</button>
         </div>
       </div>
     </div>
@@ -207,6 +216,6 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>
