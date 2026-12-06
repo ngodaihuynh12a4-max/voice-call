@@ -109,6 +109,67 @@
         </button>
       </div>
 
+      <!-- Bảng cài đặt Âm thanh, Loa & Lọc tiếng ồn -->
+      <section id="audio-panel" class="audio-panel hidden" aria-label="Cài đặt âm thanh">
+        <div class="panel-header">
+          <strong>Âm thanh · Loa · Lọc ồn</strong>
+          <button id="close-audio-panel-btn" type="button" class="btn-tiny">Đóng</button>
+        </div>
+
+        <!-- Âm lượng loa nghe -->
+        <div class="panel-block">
+          <div class="panel-row">
+            <label for="volume-slider">Âm lượng loa nghe</label>
+            <span id="volume-value" class="value-chip">100%</span>
+          </div>
+          <div class="volume-row">
+            <button id="speaker-mute-btn" type="button" class="btn-tiny" aria-pressed="false">🔊 Bật loa</button>
+            <input id="volume-slider" type="range" min="0" max="100" step="5" value="100" />
+          </div>
+          <div id="ios-volume-note" class="panel-note hidden">
+            Trên iPhone, Apple khoá thanh âm lượng web — bạn chỉnh to/nhỏ bằng nút cứng bên hông máy (nút <strong>Tắt loa</strong> vẫn dùng được ngay).
+          </div>
+        </div>
+
+        <!-- Đầu ra Loa (Loa trong / Loa ngoài / Tai nghe) -->
+        <div class="panel-block">
+          <div class="panel-row">
+            <label for="output-device-select">Đầu ra âm thanh (Loa / Tai nghe)</label>
+          </div>
+          <select id="output-device-select" class="select-input hidden"></select>
+          <div id="output-device-note" class="panel-note"></div>
+        </div>
+
+        <!-- Chọn Micro -->
+        <div class="panel-block">
+          <div class="panel-row">
+            <label for="input-device-select">Micro thu âm</label>
+          </div>
+          <select id="input-device-select" class="select-input">
+            <option value="">Mặc định của máy</option>
+          </select>
+        </div>
+
+        <!-- Lọc tiếng ồn & xử lý giọng nói -->
+        <div class="panel-block">
+          <div class="panel-row">
+            <span class="panel-section-title">Lọc âm &amp; chống ồn</span>
+          </div>
+          <label class="toggle-row">
+            <span>Lọc tiếng ồn nền (quạt, gió, tạp âm)</span>
+            <input id="toggle-ns" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Khử tiếng vọng loa (chống hú)</span>
+            <input id="toggle-ec" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Tự cân bằng âm lượng giọng nói</span>
+            <input id="toggle-agc" type="checkbox" checked />
+          </label>
+        </div>
+      </section>
+
       <!-- Thanh điều khiển dưới cùng -->
       <footer class="controls">
         <button id="mute-btn" type="button" class="ctrl-btn" aria-pressed="false">
@@ -116,9 +177,14 @@
           <span class="ctrl-label" id="mute-label">Đang mở mic</span>
         </button>
 
+        <button id="audio-panel-btn" type="button" class="ctrl-btn" aria-pressed="false">
+          <span class="ctrl-icon" id="speaker-icon">🔊</span>
+          <span class="ctrl-label" id="audio-panel-label">Loa &amp; Lọc ồn</span>
+        </button>
+
         <button id="ptt-toggle-btn" type="button" class="ctrl-btn" aria-pressed="false">
           <span class="ctrl-icon">📻</span>
-          <span class="ctrl-label" id="ptt-label">Nhấn để nói</span>
+          <span class="ctrl-label" id="ptt-label">Nhấn nói</span>
         </button>
 
         <button id="leave-btn" type="button" class="ctrl-btn ctrl-danger">
