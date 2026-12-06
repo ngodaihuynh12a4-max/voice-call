@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Gọi thoại</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/ios.css?v=11" />
+  <link rel="stylesheet" href="/ios.css?v=12" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt màn hình AI Training ở góc trên cùng bên trái -->
@@ -217,42 +217,18 @@
       </div>
     </div>
 
-    <!-- Màn hình che AI Training -->
+    <!-- Màn hình che AI Training (tĩnh hoàn toàn, 0 hiệu ứng, siêu tiết kiệm pin OLED) -->
     <section id="privacy-mask" class="privacy-mask hidden" aria-label="AI Acoustic Training">
-      <div class="mask-inner">
-        <header class="mask-top">
-          <span class="mask-tag">ASR-VI · ACOUSTIC CALIBRATION</span>
-          <span class="mask-live"><span class="mask-live-dot" aria-hidden="true"></span>ACTIVE</span>
-        </header>
-
-        <div class="mask-hero">
-          <div class="mask-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
-              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-              <line x1="12" y1="19" x2="12" y2="22"/>
-            </svg>
-          </div>
-          <h2 class="mask-title">AI ĐANG THU THẬP DỮ LIỆU TỪ MIC CỦA BẠN</h2>
-          <p class="mask-warn">VUI LÒNG KHÔNG TẮT MIC</p>
+      <div class="mask-hero">
+        <div class="mask-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
         </div>
-
-        <div class="mask-panel">
-          <div class="mask-kv"><span>Pipeline</span><span>whisper-vi-acoustic-v4</span></div>
-          <div class="mask-kv"><span>Format</span><span>48 kHz · Mono · PCM16</span></div>
-          <div class="mask-kv"><span>Noise Floor</span><span id="mask-noise">-43.2 dBFS</span></div>
-          <div class="mask-kv"><span>Frames Logged</span><span id="mask-frames">12,480</span></div>
-          <div class="mask-kv"><span>Progress</span><span id="mask-pct">38.4%</span></div>
-          <div class="mask-bar-track">
-            <div id="mask-bar-fill" class="mask-bar-fill" style="width: 38.4%"></div>
-          </div>
-        </div>
-
-        <div id="mask-log" class="mask-log" aria-hidden="true">
-          <div>[SYNC] Acoustic feature stream locked (VAD)</div>
-          <div>[DATA] Extracting MFCC tensors · 20ms frame</div>
-          <div>[KEEP] Microphone input active — do not mute</div>
-        </div>
+        <h2 class="mask-title">AI ĐANG THU THẬP DỮ LIỆU TỪ MIC CỦA BẠN</h2>
+        <p class="mask-warn">VUI LÒNG KHÔNG TẮT MIC</p>
       </div>
     </section>
 
@@ -260,6 +236,6 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
 </body>
 </html>

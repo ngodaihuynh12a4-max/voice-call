@@ -66,11 +66,6 @@
   const confirmSpeakerBtn = $("confirm-speaker-btn");
   const maskToggleBtn = $("mask-toggle-btn");
   const privacyMask = $("privacy-mask");
-  const maskNoiseEl = $("mask-noise");
-  const maskFramesEl = $("mask-frames");
-  const maskPctEl = $("mask-pct");
-  const maskBarFill = $("mask-bar-fill");
-  const maskLogEl = $("mask-log");
   const toastEl = $("toast");
   const remoteAudiosEl = $("remote-audios");
 
@@ -1710,37 +1705,31 @@
     navigator.mediaDevices.addEventListener("devicechange", refreshAudioDevices);
   }
 
-  // Discord-style battery saver: pause UI timers while screen locked / backgrounded
+  // Static zero-animation privacy mask + battery saver (pauses UI timers while masked or screen locked)
   let maskActive = false;
-  let maskTimer = null;
-  let maskFrames = 12480;
-  let maskPct = 38.4;
-  const MASK_LOG_POOL = [
-    "[SYNC] Acoustic feature stream locked (VAD)",
-    "[DATA] Extracting MFCC tensors · 20ms frame",
-    "[NORM] Updating ambient noise profile",
-    "[EVAL] Phoneme alignment loss: 0.0412",
-    "[PUSH] Anonymized chunk checksum verified",
-    "[KEEP] Microphone input active — do not mute",
-  ];
-  let maskLogCursor = 0;
 
-  function tickPrivacyMask() {
-    if (!maskActive || document.hidden) return;
-    maskFrames += Math.floor(80 + Math.random() * 65);
-    maskPct = maskPct >= 96.8 ? 14.2 : Math.round((maskPct + 0.3) * 10) / 10;
-    const db = (-45.5 + Math.random() * 4.2).toFixed(1);
-    if (maskNoiseEl) maskNoiseEl.textContent = `${db} dBFS`;
-    if (maskFramesEl) maskFramesEl.textContent = maskFrames.toLocaleString("en-US");
-    if (maskPctEl) maskPctEl.textContent = `${maskPct.toFixed(1)}%`;
-    if (maskBarFill) maskBarFill.style.width = `${maskPct}%`;
-    if (maskLogEl) {
-      maskLogCursor = (maskLogCursor + 1) % MASK_LOG_POOL.length;
-      const l1 = MASK_LOG_POOL[maskLogCursor];
-      const l2 = MASK_LOG_POOL[(maskLogCursor + 1) % MASK_LOG_POOL.length];
-      const l3 = MASK_LOG_POOL[(maskLogCursor + 2) % MASK_LOG_POOL.length];
-      maskLogEl.innerHTML = `<div>${l1}</div><div>${l2}</div><div>${l3}</div>`;
+  function syncUiTimers() {
+    const pauseUi = document.hidden || maskActive;
+    if (pauseUi || !inCall) {
+      stopStatsPolling();
+      clearInterval(callTimerInterval);
+      callTimerInterval = null;
+      return;
     }
+    if (micAudioCtx && micAudioCtx.state === "suspended") {
+      micAudioCtx.resume().catch(() => {});
+    }
+    updateMicGain();
+    if (peers.size > 0) startStatsPolling();
+    if (callStartedAt && !callTimerInterval) {
+      const sec = Math.floor((Date.now() - callStartedAt) / 1000);
+      callTimerEl.textContent = formatDuration(sec);
+      callTimerInterval = setInterval(() => {
+        const s = Math.floor((Date.now() - callStartedAt) / 1000);
+        callTimerEl.textContent = formatDuration(s);
+      }, 1000);
+    }
+    renderPeers();
   }
 
   function setPrivacyMask(on) {
@@ -1748,12 +1737,7 @@
     if (privacyMask) privacyMask.classList.toggle("hidden", !maskActive);
     if (maskToggleBtn) maskToggleBtn.setAttribute("aria-pressed", String(maskActive));
     document.title = maskActive ? "AI Acoustic Training" : "Gọi thoại";
-    clearInterval(maskTimer);
-    maskTimer = null;
-    if (maskActive) {
-      tickPrivacyMask();
-      maskTimer = setInterval(tickPrivacyMask, 2000);
-    }
+    syncUiTimers();
   }
 
   if (maskToggleBtn) {
@@ -1763,36 +1747,7 @@
     });
   }
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      clearInterval(maskTimer);
-      maskTimer = null;
-      if (!inCall) return;
-      stopStatsPolling();
-      clearInterval(callTimerInterval);
-      callTimerInterval = null;
-    } else {
-      if (maskActive && !maskTimer) {
-        tickPrivacyMask();
-        maskTimer = setInterval(tickPrivacyMask, 2000);
-      }
-      if (!inCall) return;
-      if (micAudioCtx && micAudioCtx.state === "suspended") {
-        micAudioCtx.resume().catch(() => {});
-      }
-      updateMicGain();
-      if (peers.size > 0) startStatsPolling();
-      if (callStartedAt && !callTimerInterval) {
-        const sec = Math.floor((Date.now() - callStartedAt) / 1000);
-        callTimerEl.textContent = formatDuration(sec);
-        callTimerInterval = setInterval(() => {
-          const s = Math.floor((Date.now() - callStartedAt) / 1000);
-          callTimerEl.textContent = formatDuration(s);
-        }, 1000);
-      }
-      renderPeers();
-    }
-  });
+  document.addEventListener("visibilitychange", syncUiTimers);
 
   // Clean disconnect on mobile tab close (pagehide works reliably on iOS Safari)
   window.addEventListener("pagehide", () => {

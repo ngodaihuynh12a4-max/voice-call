@@ -771,45 +771,9 @@ button {
   background: #000000;
   color: #e5e7eb;
   z-index: 85;
-  display: flex;
-  justify-content: center;
-  padding: calc(28px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
-  overflow-y: auto;
-}
-
-.mask-inner {
-  width: 100%;
-  max-width: 400px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.mask-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  color: #71717a;
-  padding-top: 6px;
-}
-
-.mask-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #fb923c;
-  font-weight: 600;
-}
-
-.mask-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #fb923c;
+  display: grid;
+  place-items: center;
+  padding: calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
 }
 
 .mask-hero {
@@ -817,8 +781,8 @@ button {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 12px;
-  padding: 16px 6px;
+  gap: 14px;
+  max-width: 380px;
 }
 
 .mask-icon {
@@ -852,57 +816,4 @@ button {
   border: 1px solid rgba(251, 146, 60, 0.28);
   padding: 6px 12px;
   border-radius: 8px;
-}
-
-.mask-panel {
-  background: #0c0c0e;
-  border: 1px solid #1f1f23;
-  border-radius: 12px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.78rem;
-}
-
-.mask-kv {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  color: #71717a;
-}
-
-.mask-kv span:last-child {
-  color: #d4d4d8;
-  font-variant-numeric: tabular-nums;
-}
-
-.mask-bar-track {
-  height: 4px;
-  background: #1f1f23;
-  border-radius: 999px;
-  overflow: hidden;
-  margin-top: 4px;
-}
-
-.mask-bar-fill {
-  height: 100%;
-  background: #fb923c;
-  border-radius: 999px;
-  transition: width 0.6s linear;
-}
-
-.mask-log {
-  background: #09090b;
-  border: 1px solid #18181b;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.72rem;
-  color: #71717a;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  line-height: 1.45;
 }
