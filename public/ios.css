@@ -1,10 +1,10 @@
 :root {
   --bg: #000000;
-  --surface: #1c1c1e;
-  --surface-2: #2c2c2e;
-  --hairline: rgba(255, 255, 255, 0.1);
-  --glass: rgba(255, 255, 255, 0.14);
-  --glass-press: rgba(255, 255, 255, 0.22);
+  --surface: #111113;
+  --surface-2: #1c1c1e;
+  --hairline: #222225;
+  --glass: #161618;
+  --glass-press: #242426;
   --text: #ffffff;
   --text-2: #8e8e93;
   --text-3: #636366;
@@ -178,12 +178,10 @@ button {
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.01em;
-  transition: transform 0.12s ease, opacity 0.12s ease;
 }
 
 .btn-call-primary:active {
-  transform: scale(0.98);
-  opacity: 0.9;
+  opacity: 0.88;
 }
 
 .btn-call-primary:disabled {
@@ -231,7 +229,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--surface);
   padding: 7px 12px;
   border-radius: 999px;
   font-size: 0.84rem;
@@ -346,17 +344,12 @@ button {
   font-size: 1.55rem;
   font-weight: 500;
   letter-spacing: -0.02em;
-  transition: box-shadow 0.16s ease;
 }
 
 .peer-node.hero .peer-avatar {
   width: 108px;
   height: 108px;
   font-size: 2.15rem;
-}
-
-.peer-node.speaking .peer-avatar {
-  box-shadow: 0 0 0 3px var(--green);
 }
 
 .peer-mute-dot {
@@ -443,7 +436,7 @@ button {
   gap: 8px;
   padding: 9px 16px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.11);
+  background: var(--surface);
   color: var(--text);
   font-size: 0.84rem;
   font-weight: 500;
@@ -476,11 +469,10 @@ button {
   color: var(--text);
   display: grid;
   place-items: center;
-  transition: transform 0.12s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 .dock-item:active .dock-circle {
-  transform: scale(0.92);
+  background: var(--glass-press);
 }
 
 /* Authentic iOS active-inverted white circle */
@@ -626,11 +618,10 @@ button {
   width: 48px;
   height: 28px;
   border-radius: 999px;
-  background: rgba(120, 120, 128, 0.4);
+  background: #3a3a3c;
   position: relative;
   flex-shrink: 0;
   cursor: pointer;
-  transition: background-color 0.18s ease;
 }
 
 .ios-switch::after {
@@ -642,7 +633,6 @@ button {
   height: 24px;
   border-radius: 50%;
   background: #ffffff;
-  transition: transform 0.18s ease;
 }
 
 .ios-switch:checked {
@@ -751,13 +741,11 @@ button {
   border-radius: 50%;
   background: #48484a;
   border: 1px solid #636366;
-  transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
 .mask-trigger:hover .mask-trigger-dot,
 .mask-trigger:active .mask-trigger-dot {
   background: #8e8e93;
-  transform: scale(1.12);
 }
 
 .mask-trigger[aria-pressed="true"] .mask-trigger-dot {

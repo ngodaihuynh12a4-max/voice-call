@@ -351,12 +351,8 @@
       if (!micAudioCtx || micAudioCtx.state === "closed") {
         micAudioCtx = new AudioCtx();
         micGainNode = micAudioCtx.createGain();
-        micAnalyser = micAudioCtx.createAnalyser();
-        micAnalyser.fftSize = 32;
-        micTimeBuf = new Uint8Array(micAnalyser.fftSize);
         const dest = micAudioCtx.createMediaStreamDestination();
         micDestStream = dest.stream;
-        micGainNode.connect(micAnalyser);
         micGainNode.connect(dest);
       }
       if (micAudioCtx.state === "suspended") {
@@ -765,94 +761,9 @@
     }
   }
 
-  // Low-battery speaking detection (polls getStats at 450ms ONLY when screen is visible)
+  // Zero-effect battery mode: disable periodic getStats / speaking-ring polling completely
   function startStatsPolling() {
-    if (statsTimer) return;
-    statsTimer = setInterval(async () => {
-      if (!inCall || peers.size === 0 || document.visibilityState !== "visible") {
-        return;
-      }
-
-      let changed = false;
-      let checkedSelf = false;
-      let bestRttMs = null;
-      let bestJbMs = null;
-
-      // Cross-browser self speaking meter via lightweight 32-sample WebAudio analyser
-      if (micAnalyser && micTimeBuf && shouldMicTransmit()) {
-        micAnalyser.getByteTimeDomainData(micTimeBuf);
-        let maxDev = 0;
-        for (let i = 0; i < micTimeBuf.length; i++) {
-          const dev = Math.abs(micTimeBuf[i] - 128);
-          if (dev > maxDev) maxDev = dev;
-        }
-        const speakingNow = maxDev > 5;
-        if (speakingNow !== selfSpeaking) {
-          selfSpeaking = speakingNow;
-          changed = true;
-        }
-        checkedSelf = true;
-      } else if (!shouldMicTransmit() && selfSpeaking) {
-        selfSpeaking = false;
-        changed = true;
-        checkedSelf = true;
-      }
-
-      for (const peer of peers.values()) {
-        if (!peer.pc || peer.pc.connectionState !== "connected") continue;
-        try {
-          const stats = await peer.pc.getStats();
-          let remoteLevel = 0;
-          stats.forEach((report) => {
-            if (report.type === "inbound-rtp" && report.kind === "audio") {
-              if (typeof report.audioLevel === "number") {
-                remoteLevel = Math.max(remoteLevel, report.audioLevel);
-              }
-              if (
-                typeof report.jitterBufferDelay === "number" &&
-                typeof report.jitterBufferEmittedCount === "number"
-              ) {
-                const dDelay = report.jitterBufferDelay - (peer.prevJbDelay || 0);
-                const dCount = report.jitterBufferEmittedCount - (peer.prevJbCount || 0);
-                peer.prevJbDelay = report.jitterBufferDelay;
-                peer.prevJbCount = report.jitterBufferEmittedCount;
-                if (dCount > 0 && dDelay >= 0) {
-                  const jb = Math.round((dDelay / dCount) * 1000);
-                  bestJbMs = bestJbMs === null ? jb : Math.max(bestJbMs, jb);
-                }
-              }
-            } else if (
-              report.type === "candidate-pair" &&
-              report.state === "succeeded" &&
-              (report.nominated || report.selected) &&
-              typeof report.currentRoundTripTime === "number"
-            ) {
-              const rtt = Math.round(report.currentRoundTripTime * 1000);
-              bestRttMs = bestRttMs === null ? rtt : Math.max(bestRttMs, rtt);
-            } else if (!checkedSelf && report.type === "media-source" && report.kind === "audio") {
-              const speakingNow = (report.audioLevel || 0) > 0.03;
-              if (speakingNow !== selfSpeaking) {
-                selfSpeaking = speakingNow;
-                changed = true;
-              }
-              checkedSelf = true;
-            }
-          });
-          const peerSpeakingNow = remoteLevel > 0.03;
-          if (peerSpeakingNow !== peer.speaking) {
-            peer.speaking = peerSpeakingNow;
-            changed = true;
-          }
-        } catch (_) {}
-      }
-
-      if (bestRttMs !== null || bestJbMs !== null) {
-        latencyBadge.textContent = bestRttMs !== null ? `${bestRttMs} ms` : `${bestJbMs} ms`;
-        latencyBadge.classList.remove("hidden");
-      }
-
-      if (changed) renderPeers();
-    }, 450);
+    // Intentionally disabled for minimum battery consumption
   }
 
   function stopStatsPolling() {
