@@ -155,95 +155,24 @@
     '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg>' +
     '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 
-  const FAKE_AI_REPLIES = [
+  const FALLBACK_QA_PAIRS = [
     {
-      lead: "Tóm tắt:",
-      body: "Mình đã đọc xong cấu trúc bảng dữ liệu bạn cung cấp, tuy nhiên hệ thống hiện không có quyền truy cập trực tiếp vào database nội bộ hay danh sách mã chi tiết tại đơn vị của bạn.",
-      intro: "Để chuẩn hóa dữ liệu tốt hơn, bạn có thể rà soát theo cấu trúc chuẩn sau:",
-      bullets: [
-        ["Nhóm trường định danh:", "Mã bản ghi chính, mã phân loại và thời gian đồng bộ gần nhất."],
-        ["Trường đối soát:", "Kiểm tra các dòng bị thiếu giá trị (null) hoặc trùng lặp khóa trước khi tổng hợp."],
-      ],
-    },
-    {
-      lead: "Kết quả kiểm tra:",
-      body: "AI chưa đọc được database nguồn do phiên kết nối hiện tại chưa cấp quyền truy vấn trực tiếp vào bảng sản phẩm và tồn kho nội bộ.",
-      intro: "Bạn hãy kiểm tra lại 2 hạng mục kỹ thuật bên dưới:",
-      bullets: [
-        ["Phân quyền đọc (Read-only):", "Đảm bảo tài khoản API đã mở quyền đọc cho bảng báo cáo cần tra cứu."],
-        ["Định dạng dữ liệu đầu vào:", "Xuất mẫu bảng sang CSV hoặc JSON rút gọn để mình hỗ trợ phân tích nhanh hơn."],
-      ],
-    },
-    {
-      lead: "Phân tích sơ bộ:",
-      body: "Cấu trúc dữ liệu bạn vừa gửi đã khớp với quy ước báo cáo tiêu chuẩn, chưa phát hiện sai lệch về kiểu dữ liệu ở các cột chính.",
-      intro: "Một vài điểm nên bổ sung thêm cho bảng dữ liệu rõ ràng hơn:",
-      bullets: [
-        ["Chỉ số so sánh kỳ trước:", "Thêm cột tỷ lệ chênh lệch để dễ nhận diện biến động bất thường."],
-        ["Ghi chú nguồn cập nhật:", "Đánh dấu mốc giờ chốt dữ liệu gần nhất tránh trùng lặp khi ghép bảng."],
-      ],
-    },
-    {
-      lead: "Lưu ý hệ thống:",
-      body: "AI đã ghi nhận dữ liệu đầu vào nhưng bộ nhớ đệm truy vấn (cache) chưa đồng bộ xong toàn bộ bản ghi mới nhất từ máy chủ ERP.",
-      intro: "Trong lúc chờ đồng bộ, bạn có thể áp dụng cách kiểm tra thủ công sau:",
-      bullets: [
-        ["Lọc theo mã nhóm chính:", "Tách riêng nhóm mặt hàng chủ lực và nhóm phụ kiện để đối chiếu nhanh."],
-        ["Kiểm tra log đồng bộ:", "Xem lại mốc cập nhật cuối cùng trên bảng điều khiển nội bộ."],
-      ],
-    },
-    {
-      lead: "Tóm tắt nhanh:",
-      body: "Các quy tắc phân nhóm dữ liệu và đặt mã theo hệ thống quản lý hoàn toàn hợp lệ. Tuy nhiên mình không thể tự tra cứu số liệu thực tế đang lưu trên server riêng của công ty bạn.",
-      intro: "Các bước gợi ý để tối ưu quy trình kiểm tra dữ liệu:",
-      bullets: [
-        ["Chuẩn hóa tên cột:", "Giữ thống nhất không dấu và không khoảng trắng thừa khi nhập liệu."],
-        ["Bổ sung bộ lọc điều kiện:", "Loại bỏ các dòng trống trước khi chạy tổng hợp cuối ngày."],
-      ],
-    },
-    {
-      lead: "Đánh giá dữ liệu:",
-      body: "Truy vấn tổng hợp đã được rút gọn hợp lý, không phát hiện xung đột khóa chính hay vòng lặp thừa trong cấu trúc bảng.",
-      intro: "Để tăng tốc độ đọc khi lượng dữ liệu lớn hơn:",
-      bullets: [
-        ["Đánh chỉ mục (Index):", "Ưu tiên cột ngày tạo và mã phân loại thường xuyên dùng để lọc."],
-        ["Giới hạn phạm vi truy vấn:", "Chỉ chọn đúng các cột cần hiển thị thay vì quét toàn bộ bảng."],
-      ],
-    },
-    {
-      lead: "Gợi ý bổ sung:",
-      body: "AI đã đọc dữ liệu mẫu của bạn. Phần mô tả hiện tại khá ngắn gọn nhưng còn thiếu thông tin phân loại chi tiết theo nhóm danh mục.",
-      intro: "Bạn nên thêm 2 nhóm thông tin sau vào bảng báo cáo:",
-      bullets: [
-        ["Trạng thái xử lý:", "Phân rõ mục đã hoàn tất, đang chờ duyệt và cần đối soát lại."],
-        ["Mức độ ưu tiên:", "Sắp xếp theo thứ tự thời hạn để tiện theo dõi tiến độ trong ngày."],
-      ],
-    },
-    {
-      lead: "Kiểm tra định dạng:",
-      body: "Cấu trúc tệp và bảng thống kê đã hợp lệ, sẵn sàng để chuyển sang bước tổng hợp báo cáo định kỳ mà không gặp lỗi định dạng.",
-      intro: "Khuyến nghị trước khi lưu bản chính thức:",
-      bullets: [
-        ["Kiểm tra tổng đối chiếu:", "So lại tổng số dòng sau khi lọc với bảng gốc ban đầu."],
-        ["Sao lưu phiên bản:", "Đặt tên tệp kèm ngày tháng để dễ tra cứu lại khi cần."],
-      ],
+      q: "Kiểm tra lại dữ liệu giúp tôi, bổ sung dữ liệu tốt hơn.",
+      a: {
+        lead: "Tóm tắt:",
+        body: "AI đã đọc dữ liệu của bạn và kiểm tra sơ bộ cấu trúc bảng, chưa phát hiện xung đột bản ghi.",
+        bullets: [
+          ["Trường cần bổ sung:", "Mã phân loại chính và thời gian đồng bộ gần nhất."],
+        ],
+      },
     },
   ];
 
-  const FAKE_USER_PROMPTS = [
-    "Kiểm tra lại dữ liệu giúp tôi, bổ sung dữ liệu tốt hơn.",
-    "Bạn có biết cấu trúc các mã hàng trên hệ thống ERP không?",
-    "Đối chiếu lại bảng dữ liệu báo cáo tuần này giúp tôi.",
-    "Kiểm tra giúp tôi xem database có đang bị lỗi kết nối không.",
-    "Tối ưu lại câu truy vấn SQL này để chạy nhanh hơn giúp tôi.",
-    "Rà soát giúp tôi xem dữ liệu đầu vào còn thiếu trường nào không.",
-    "Tóm tắt nhanh các mục quan trọng trong log hệ thống vừa gửi.",
-    "Chuẩn hóa lại cấu trúc bảng thống kê theo mẫu báo cáo giúp tôi.",
-    "Kiểm tra xem các chỉ số đối soát giữa hai bảng đã khớp chưa.",
-    "Gợi ý cách bổ sung dữ liệu còn thiếu để báo cáo chi tiết hơn.",
-    "Phân tích nhanh nguyên nhân chậm truy vấn ở bước vừa rồi giúp tôi.",
-    "Lọc giúp tôi các dòng dữ liệu trùng lặp trong danh sách này.",
-  ];
+  function getMaskQaPairs() {
+    return Array.isArray(window.MASK_QA_PAIRS) && window.MASK_QA_PAIRS.length > 0
+      ? window.MASK_QA_PAIRS
+      : FALLBACK_QA_PAIRS;
+  }
 
   // Signaling & WebRTC state
   let signaling = null;
@@ -1991,19 +1920,55 @@
   }
 
   // ==================== IN-CALL CHAT + GEMINI AI MASK ====================
-  let lastFakeAiIdx = -1;
-  let lastFakeUserIdx = -1;
+  let qaCursor = -1;
+  let pendingReplyPair = null;
+  let tempUnmaskTimer = null;
+
+  function ensureQaCursorInit() {
+    const pairs = getMaskQaPairs();
+    if (qaCursor < 0 || qaCursor >= pairs.length) {
+      qaCursor = Math.floor(Math.random() * pairs.length);
+    }
+    return pairs;
+  }
 
   function pickFakeText(isMe) {
-    const pool = isMe ? FAKE_USER_PROMPTS : FAKE_AI_REPLIES;
-    const prevIdx = isMe ? lastFakeUserIdx : lastFakeAiIdx;
-    let idx = Math.floor(Math.random() * pool.length);
-    if (pool.length > 1 && idx === prevIdx) {
-      idx = (idx + 1) % pool.length;
+    const pairs = ensureQaCursorInit();
+    if (isMe) {
+      const pair = pairs[qaCursor];
+      qaCursor = (qaCursor + 1) % pairs.length;
+      pendingReplyPair = pair;
+      return pair.q;
     }
-    if (isMe) lastFakeUserIdx = idx;
-    else lastFakeAiIdx = idx;
-    return pool[idx];
+    if (pendingReplyPair) {
+      const ans = pendingReplyPair.a;
+      pendingReplyPair = null;
+      return ans;
+    }
+    const pair = pairs[qaCursor];
+    qaCursor = (qaCursor + 1) % pairs.length;
+    return pair.a;
+  }
+
+  function clearTempUnmaskTimer() {
+    if (tempUnmaskTimer) {
+      clearTimeout(tempUnmaskTimer);
+      tempUnmaskTimer = null;
+    }
+    if (chatMaskBtn) chatMaskBtn.textContent = "Mask AI";
+  }
+
+  function temporarilyDisableChatMask(seconds = 10) {
+    clearTempUnmaskTimer();
+    setChatMask(false);
+    if (chatMaskBtn) chatMaskBtn.textContent = `Mask AI (${seconds}s)`;
+    tempUnmaskTimer = setTimeout(() => {
+      tempUnmaskTimer = null;
+      if (chatMaskBtn) chatMaskBtn.textContent = "Mask AI";
+      if (inCall && chatOpen && !chatMaskOn) {
+        setChatMask(true);
+      }
+    }, seconds * 1000);
   }
 
   function clearAllChatTimers() {
@@ -2190,6 +2155,7 @@
 
   function setChatMask(on) {
     chatMaskOn = Boolean(on);
+    if (chatMaskOn) clearTempUnmaskTimer();
     clearAllChatTimers();
     if (chatView) chatView.classList.toggle("is-ai-mask", chatMaskOn);
     document.body.classList.toggle("is-chat-ai", chatOpen && chatMaskOn);
@@ -2217,6 +2183,7 @@
   function closeInCallChat() {
     if (!chatOpen) return;
     chatOpen = false;
+    clearTempUnmaskTimer();
     hideAllRevealedMessages();
     document.body.classList.remove("is-chat-ai");
     if (chatView) chatView.classList.add("hidden");
@@ -2228,8 +2195,11 @@
   function resetInCallChat() {
     chatOpen = false;
     chatMaskOn = false;
+    clearTempUnmaskTimer();
     clearAllChatTimers();
     chatHistory = [];
+    qaCursor = -1;
+    pendingReplyPair = null;
     document.body.classList.remove("is-chat-ai");
     if (chatView) {
       chatView.classList.remove("is-ai-mask");
@@ -2245,7 +2215,7 @@
   if (geminiMenuBtn) geminiMenuBtn.addEventListener("click", hideAllRevealedMessages);
   if (geminiPanicBtn) geminiPanicBtn.addEventListener("click", hideAllRevealedMessages);
   if (geminiBackBtn) geminiBackBtn.addEventListener("click", closeInCallChat);
-  if (geminiMoreBtn) geminiMoreBtn.addEventListener("click", () => setChatMask(false));
+  if (geminiMoreBtn) geminiMoreBtn.addEventListener("click", () => temporarilyDisableChatMask(10));
   if (chatInput) chatInput.addEventListener("input", syncComposerIcons);
 
   if (chatComposer) {
@@ -2436,8 +2406,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v23 · TURN"
-        : "Sẵn sàng · v23 · STUN";
+        ? "Sẵn sàng · v24 · TURN"
+        : "Sẵn sàng · v24 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";

@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Gọi thoại</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/ios.css?v=23" />
+  <link rel="stylesheet" href="/ios.css?v=24" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt màn hình AI Training ở góc trên cùng bên trái -->
@@ -248,7 +248,7 @@
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
           </button>
-          <button id="gemini-more-btn" type="button" class="gemini-icon-btn" title="Tắt chế độ Mask AI" aria-label="Tùy chọn">
+          <button id="gemini-more-btn" type="button" class="gemini-icon-btn" title="Tạm tắt Mask 10 giây" aria-label="Tạm tắt Mask 10 giây">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
               <circle cx="12" cy="5" r="1.7"/>
               <circle cx="12" cy="12" r="1.7"/>
@@ -317,6 +317,7 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/app.js?v=23"></script>
+  <script src="/mask-data.js?v=24"></script>
+  <script src="/app.js?v=24"></script>
 </body>
 </html>
