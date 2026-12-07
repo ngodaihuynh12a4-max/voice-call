@@ -78,7 +78,10 @@
   const camPopup = $("cam-popup");
   const camPreviewVideo = $("cam-preview-video");
   const camFlipBtn = $("cam-flip-btn");
+  const camGalleryBtn = $("cam-gallery-btn");
   const camCloseBtn = $("cam-close-btn");
+  const chatFileInput = $("chat-file-input");
+  const chatTypingBar = $("chat-typing-bar");
   const chatSendSvg = $("chat-send-svg");
   const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
@@ -1503,13 +1506,30 @@
           .on("broadcast", { event: "chat" }, ({ payload }) => {
             if (!payload || !payload.from || payload.from === localPeerId || !payload.text) return;
             if (typeof handlers.onChat === "function") {
-              handlers.onChat(payload.from, payload.name || "Người kia", String(payload.text));
+              handlers.onChat(
+                payload.from,
+                payload.name || "Người kia",
+                String(payload.text),
+                payload.msgId || ""
+              );
             }
           })
           .on("broadcast", { event: "chat_img" }, ({ payload }) => {
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (typeof handlers.onChatImageChunk === "function") {
               handlers.onChatImageChunk(payload);
+            }
+          })
+          .on("broadcast", { event: "chat_typing" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId) return;
+            if (typeof handlers.onChatTyping === "function") {
+              handlers.onChatTyping(payload.from, payload.name || "Người kia", Boolean(payload.typing));
+            }
+          })
+          .on("broadcast", { event: "chat_seen" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId || !Array.isArray(payload.msgIds)) return;
+            if (typeof handlers.onChatSeen === "function") {
+              handlers.onChatSeen(payload.msgIds);
             }
           });
 
@@ -1579,21 +1599,37 @@
           payload: { from: localPeerId, muted: currentMuted },
         });
       },
-      sendChat(text, senderName) {
+      sendChat(text, senderName, msgId) {
         if (!channel || !isSubscribed) return false;
         channel.send({
           type: "broadcast",
           event: "chat",
-          payload: { from: localPeerId, name: senderName || "Khách", text },
+          payload: { from: localPeerId, name: senderName || "Khách", text, msgId: msgId || "" },
         });
         return true;
       },
-      sendChatImage(dataUrl, senderName) {
+      sendChatTyping(typing, senderName) {
+        if (!channel || !isSubscribed) return;
+        channel.send({
+          type: "broadcast",
+          event: "chat_typing",
+          payload: { from: localPeerId, name: senderName || "Khách", typing: Boolean(typing) },
+        });
+      },
+      sendChatSeen(msgIds) {
+        if (!channel || !isSubscribed || !Array.isArray(msgIds) || msgIds.length === 0) return;
+        channel.send({
+          type: "broadcast",
+          event: "chat_seen",
+          payload: { from: localPeerId, msgIds },
+        });
+      },
+      sendChatImage(dataUrl, senderName, msgId) {
         if (!channel || !isSubscribed || !dataUrl) return false;
         const CHUNK_SIZE = 18000;
         const total = Math.ceil(dataUrl.length / CHUNK_SIZE);
         if (total <= 0 || total > 45) return false;
-        const imgId = generatePeerId();
+        const imgId = msgId || generatePeerId();
         for (let idx = 0; idx < total; idx++) {
           const chunk = dataUrl.slice(idx * CHUNK_SIZE, (idx + 1) * CHUNK_SIZE);
           setTimeout(() => {
@@ -1733,10 +1769,14 @@
       onSignal(fromId, payload) {
         handleIncomingSignal(fromId, payload);
       },
-      onChat(fromId, senderName, text) {
+      onChat(fromId, senderName, text, remoteId) {
         const peer = peers.get(fromId);
         const displayName = (peer && peer.name) || senderName || "Người kia";
-        addChatMessage(displayName, text, false);
+        clearRemoteTyping();
+        const msg = addChatMessage(displayName, text, false, "", remoteId);
+        if (chatOpen && !chatMaskOn && !document.hidden) {
+          markRemoteMessageSeen(msg);
+        }
         if (!chatOpen) {
           if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
           if (!maskActive) {
@@ -1746,6 +1786,14 @@
       },
       onChatImageChunk(payload) {
         handleIncomingChatImageChunk(payload);
+      },
+      onChatTyping(fromId, senderName, isTyping) {
+        const peer = peers.get(fromId);
+        const displayName = (peer && peer.name) || senderName || "Người kia";
+        handleRemoteTyping(displayName, isTyping);
+      },
+      onChatSeen(msgIds) {
+        handleRemoteSeen(msgIds);
       },
       onReconnecting() {
         if (!inCall) return;
@@ -2057,6 +2105,7 @@
       return;
     }
     msg.revealed = true;
+    if (!msg.isMe) markRemoteMessageSeen(msg);
     renderChatStream(false);
     // Auto-hide revealed message after 5 seconds (single one-shot timer -> 0 background polling)
     msg.hideTimer = setTimeout(() => {
@@ -2117,6 +2166,9 @@
           } else {
             pill.textContent = msg.fakeText;
           }
+          const seenDot = document.createElement("span");
+          seenDot.className = `g-seen-dot${msg.seen ? " is-seen" : ""}`;
+          pill.appendChild(seenDot);
           turn.appendChild(pill);
         } else {
           const block = document.createElement("div");
@@ -2190,6 +2242,11 @@
         const meta = document.createElement("div");
         meta.className = "c-msg-meta";
         meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}`;
+        if (msg.isMe) {
+          const seenDot = document.createElement("span");
+          seenDot.className = `c-seen-dot${msg.seen ? " is-seen" : ""}`;
+          meta.appendChild(seenDot);
+        }
         bubble.appendChild(meta);
         if (msg.realText) {
           const body = document.createElement("div");
@@ -2216,12 +2273,13 @@
     }
   }
 
-  function addChatMessage(senderName, realText, isMe, imageUrl = "") {
+  function addChatMessage(senderName, realText, isMe, imageUrl = "", remoteId = "") {
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
-    chatHistory.push({
+    const entry = {
       id: ++chatSeq,
+      remoteId: remoteId || generatePeerId(),
       isMe,
       senderName,
       realText: realText || "",
@@ -2229,13 +2287,109 @@
       fakeText: pickFakeText(isMe),
       timeStr: `${hh}:${mm}`,
       revealed: false,
+      seen: false,
+      sentSeen: false,
       hideTimer: null,
-    });
+    };
+    chatHistory.push(entry);
     if (chatHistory.length > 100) {
       const removed = chatHistory.shift();
       if (removed && removed.hideTimer) clearTimeout(removed.hideTimer);
     }
     renderChatStream(true);
+    return entry;
+  }
+
+  // Discreet Seen receipt helpers
+  function markRemoteMessageSeen(msg) {
+    if (!msg || msg.isMe || msg.sentSeen || !msg.remoteId) return;
+    msg.sentSeen = true;
+    if (signaling && typeof signaling.sendChatSeen === "function") {
+      signaling.sendChatSeen([msg.remoteId]);
+    }
+  }
+
+  function markAllNormalVisibleSeen() {
+    if (!inCall || !chatOpen || chatMaskOn || document.hidden) return;
+    const ids = [];
+    for (const m of chatHistory) {
+      if (!m.isMe && !m.sentSeen && m.remoteId) {
+        m.sentSeen = true;
+        ids.push(m.remoteId);
+      }
+    }
+    if (ids.length > 0 && signaling && typeof signaling.sendChatSeen === "function") {
+      signaling.sendChatSeen(ids);
+    }
+  }
+
+  function handleRemoteSeen(msgIds) {
+    const set = new Set(msgIds);
+    let changed = false;
+    for (const m of chatHistory) {
+      if (m.isMe && !m.seen && set.has(m.remoteId)) {
+        m.seen = true;
+        changed = true;
+      }
+    }
+    if (changed) renderChatStream(false);
+  }
+
+  // Typing indicator ("Đang phân tích dữ liệu..." in Mask AI, "<Tên> đang nhập..." in Normal Chat)
+  let remoteTypingName = "";
+  let remoteTypingTimer = null;
+  let lastTypingSentAt = 0;
+
+  function renderTypingBar() {
+    if (!chatTypingBar) return;
+    if (!remoteTypingName || !chatOpen) {
+      chatTypingBar.classList.add("hidden");
+      chatTypingBar.textContent = "";
+      return;
+    }
+    chatTypingBar.textContent = chatMaskOn
+      ? "Đang phân tích dữ liệu..."
+      : `${remoteTypingName} đang nhập...`;
+    chatTypingBar.classList.remove("hidden");
+  }
+
+  function clearRemoteTyping() {
+    clearTimeout(remoteTypingTimer);
+    remoteTypingTimer = null;
+    remoteTypingName = "";
+    renderTypingBar();
+  }
+
+  function handleRemoteTyping(name, isTyping) {
+    clearTimeout(remoteTypingTimer);
+    remoteTypingTimer = null;
+    if (!isTyping) {
+      remoteTypingName = "";
+      renderTypingBar();
+      return;
+    }
+    remoteTypingName = name || "Người kia";
+    renderTypingBar();
+    remoteTypingTimer = setTimeout(() => {
+      remoteTypingTimer = null;
+      remoteTypingName = "";
+      renderTypingBar();
+    }, 4500);
+  }
+
+  function notifyLocalTyping() {
+    if (!inCall || !chatOpen || !signaling || typeof signaling.sendChatTyping !== "function") return;
+    const hasText = Boolean(chatInput && chatInput.value.trim());
+    if (!hasText) {
+      lastTypingSentAt = 0;
+      signaling.sendChatTyping(false, myName);
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingSentAt >= 2400) {
+      lastTypingSentAt = now;
+      signaling.sendChatTyping(true, myName);
+    }
   }
 
   // Incoming chunked image assembler (memory-only, auto-expires incomplete chunks)
@@ -2269,7 +2423,11 @@
       if (!dataUrl.startsWith("data:image/")) return;
       const peer = peers.get(from);
       const displayName = (peer && peer.name) || name || "Người kia";
-      addChatMessage(displayName, "", false, dataUrl);
+      clearRemoteTyping();
+      const msg = addChatMessage(displayName, "", false, dataUrl, imgId);
+      if (chatOpen && !chatMaskOn && !document.hidden) {
+        markRemoteMessageSeen(msg);
+      }
       if (!chatOpen) {
         if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
         if (!maskActive) {
@@ -2416,19 +2574,82 @@
     }
     closeCamPopup();
 
+    const msgId = generatePeerId();
     if (signaling && typeof signaling.sendChatImage === "function") {
-      const ok = signaling.sendChatImage(dataUrl, myName);
+      const ok = signaling.sendChatImage(dataUrl, myName, msgId);
       if (!ok) {
         if (!chatMaskOn) showToast("Đang kết nối lại, thử chụp lại sau vài giây");
         return;
       }
     }
-    addChatMessage(myName, "", true, dataUrl);
+    addChatMessage(myName, "", true, dataUrl, msgId);
+  }
+
+  // Pick existing photo from Gallery (preserves natural aspect ratio, HD compressed)
+  let pickingGalleryFile = false;
+  let galleryGuardTimer = null;
+
+  function openGalleryPicker() {
+    if (!chatFileInput || !inCall) return;
+    closeCamPopup();
+    pickingGalleryFile = true;
+    clearTimeout(galleryGuardTimer);
+    galleryGuardTimer = setTimeout(() => {
+      pickingGalleryFile = false;
+    }, 20000);
+    chatFileInput.value = "";
+    chatFileInput.click();
+  }
+
+  function handleGalleryFileSelected(ev) {
+    pickingGalleryFile = false;
+    clearTimeout(galleryGuardTimer);
+    const file = ev.target && ev.target.files && ev.target.files[0];
+    if (!file || !inCall) return;
+
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        if (!iw || !ih) return;
+        const maxEdge = 1440;
+        const scale = Math.min(1, maxEdge / Math.max(iw, ih));
+        const cw = Math.max(1, Math.round(iw * scale));
+        const ch = Math.max(1, Math.round(ih * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, cw, ch);
+        let dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+        if (dataUrl.length > 760000) dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+        if (dataUrl.length > 760000) dataUrl = canvas.toDataURL("image/jpeg", 0.65);
+
+        const msgId = generatePeerId();
+        if (signaling && typeof signaling.sendChatImage === "function") {
+          const ok = signaling.sendChatImage(dataUrl, myName, msgId);
+          if (!ok) {
+            if (!chatMaskOn) showToast("Đang kết nối lại, thử gửi ảnh lại sau");
+            return;
+          }
+        }
+        addChatMessage(myName, "", true, dataUrl, msgId);
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    };
+    img.onerror = () => URL.revokeObjectURL(objUrl);
+    img.src = objUrl;
   }
 
   if (chatPhotoBtn) chatPhotoBtn.addEventListener("click", openCamPopup);
   if (camCloseBtn) camCloseBtn.addEventListener("click", (e) => { e.stopPropagation(); closeCamPopup(); });
   if (camFlipBtn) camFlipBtn.addEventListener("click", (e) => { e.stopPropagation(); flipCameraFacing(); });
+  if (camGalleryBtn) camGalleryBtn.addEventListener("click", (e) => { e.stopPropagation(); openGalleryPicker(); });
+  if (chatFileInput) chatFileInput.addEventListener("change", handleGalleryFileSelected);
   if (camPreviewVideo) camPreviewVideo.addEventListener("click", captureAndSendPhoto);
 
   function syncComposerIcons() {
@@ -2451,8 +2672,10 @@
     if (maskToggleBtn && chatOpen) maskToggleBtn.setAttribute("aria-pressed", String(chatMaskOn));
     if (chatInput) chatInput.placeholder = chatMaskOn ? "Hỏi Gemini" : "Nhắn tin...";
     syncComposerIcons();
+    renderTypingBar();
     if (chatOpen) {
       document.title = chatMaskOn ? "Gemini" : "Gọi thoại";
+      if (!chatMaskOn) markAllNormalVisibleSeen();
     }
     renderChatStream(true);
   }
@@ -2487,6 +2710,7 @@
     closeCamPopup();
     clearTempUnmaskTimer();
     clearAllChatTimers();
+    clearRemoteTyping();
     for (const b of incomingImages.values()) clearTimeout(b.timer);
     incomingImages.clear();
     chatHistory = [];
@@ -2508,7 +2732,12 @@
   if (geminiPanicBtn) geminiPanicBtn.addEventListener("click", hideAllRevealedMessages);
   if (geminiBackBtn) geminiBackBtn.addEventListener("click", closeInCallChat);
   if (geminiMoreBtn) geminiMoreBtn.addEventListener("click", () => temporarilyDisableChatMask(10));
-  if (chatInput) chatInput.addEventListener("input", syncComposerIcons);
+  if (chatInput) {
+    chatInput.addEventListener("input", () => {
+      syncComposerIcons();
+      notifyLocalTyping();
+    });
+  }
 
   if (chatComposer) {
     chatComposer.addEventListener("submit", (e) => {
@@ -2516,16 +2745,21 @@
       if (!inCall || !chatInput) return;
       const text = chatInput.value.trim().slice(0, 500);
       if (!text) return;
+      const msgId = generatePeerId();
       if (signaling && typeof signaling.sendChat === "function") {
-        const ok = signaling.sendChat(text, myName);
+        const ok = signaling.sendChat(text, myName, msgId);
         if (!ok) {
           if (!chatMaskOn) showToast("Đang kết nối lại, thử gửi sau vài giây");
           return;
         }
+        if (typeof signaling.sendChatTyping === "function") {
+          lastTypingSentAt = 0;
+          signaling.sendChatTyping(false, myName);
+        }
       }
       chatInput.value = "";
       syncComposerIcons();
-      addChatMessage(myName, text, true);
+      addChatMessage(myName, text, true, "", msgId);
     });
   }
 
@@ -2585,7 +2819,21 @@
   }
 
   function syncUiTimers() {
-    if (document.hidden || maskActive || !inCall) return;
+    if (document.hidden) {
+      // Auto-cover chat with Gemini Mask whenever switching apps or locking screen
+      if (inCall && chatOpen && !pickingGalleryFile) {
+        closeImageLightbox();
+        closeCamPopup();
+        clearTempUnmaskTimer();
+        setChatMask(true);
+      }
+      return;
+    }
+    if (pickingGalleryFile) {
+      setTimeout(() => { pickingGalleryFile = false; }, 1200);
+    }
+    if (maskActive || !inCall) return;
+    if (chatOpen && !chatMaskOn) markAllNormalVisibleSeen();
     recoverConnections(true);
   }
 
@@ -2721,8 +2969,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v30 · TURN"
-        : "Sẵn sàng · v30 · STUN";
+        ? "Sẵn sàng · v31 · TURN"
+        : "Sẵn sàng · v31 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
