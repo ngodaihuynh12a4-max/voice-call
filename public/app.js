@@ -81,7 +81,6 @@
   const camGalleryBtn = $("cam-gallery-btn");
   const camCloseBtn = $("cam-close-btn");
   const chatFileInput = $("chat-file-input");
-  const chatTypingBar = $("chat-typing-bar");
   const chatSendSvg = $("chat-send-svg");
   const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
@@ -97,7 +96,6 @@
   const maskSettingsSheet = $("mask-settings-sheet");
   const closeMaskSettingsBtn = $("close-mask-settings-btn");
   const optAutoRemask = $("opt-auto-remask");
-  const optMaskTyping = $("opt-mask-typing");
   const optMaskSeen = $("opt-mask-seen");
   const imgLightbox = $("img-lightbox");
   const imgLightboxImg = $("img-lightbox-img");
@@ -169,7 +167,6 @@
   let chatSeq = 0;
   let maskOpts = {
     autoRemask: false,
-    maskTyping: false,
     maskSeen: false,
   };
 
@@ -2131,7 +2128,7 @@
     if (!chatStreamEl) return;
     chatStreamEl.innerHTML = "";
 
-    if (chatHistory.length === 0) {
+    if (chatHistory.length === 0 && (chatMaskOn || !remoteTypingName)) {
       if (chatMaskOn) {
         const welcome = document.createElement("div");
         welcome.className = "gemini-welcome";
@@ -2281,6 +2278,15 @@
       }
     }
 
+    if (!chatMaskOn && remoteTypingName) {
+      const tb = document.createElement("div");
+      tb.className = "typing-bubble";
+      tb.setAttribute("aria-label", "Đang nhập");
+      tb.innerHTML =
+        '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+      chatStreamEl.appendChild(tb);
+    }
+
     if (scrollToBottom) {
       chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
     }
@@ -2348,22 +2354,14 @@
     if (changed) renderChatStream(false);
   }
 
-  // Typing indicator ("Đang phân tích dữ liệu..." in Mask AI, "<Tên> đang nhập..." in Normal Chat)
+  // Typing indicator: iMessage-style 3-dot bouncing bubble in Normal Chat ONLY (never shown in Mask AI)
   let remoteTypingName = "";
   let remoteTypingTimer = null;
   let lastTypingSentAt = 0;
 
   function renderTypingBar() {
-    if (!chatTypingBar) return;
-    if (!remoteTypingName || !chatOpen || (chatMaskOn && !maskOpts.maskTyping)) {
-      chatTypingBar.classList.add("hidden");
-      chatTypingBar.textContent = "";
-      return;
-    }
-    chatTypingBar.textContent = chatMaskOn
-      ? "Đang phân tích dữ liệu..."
-      : `${remoteTypingName} đang nhập...`;
-    chatTypingBar.classList.remove("hidden");
+    if (!chatOpen || chatMaskOn) return;
+    renderChatStream(true);
   }
 
   function clearRemoteTyping() {
@@ -2710,7 +2708,6 @@
 
   function syncMaskOptsUI() {
     if (optAutoRemask) optAutoRemask.checked = Boolean(maskOpts.autoRemask);
-    if (optMaskTyping) optMaskTyping.checked = Boolean(maskOpts.maskTyping);
     if (optMaskSeen) optMaskSeen.checked = Boolean(maskOpts.maskSeen);
   }
 
@@ -2734,13 +2731,6 @@
     optAutoRemask.addEventListener("change", () => {
       maskOpts.autoRemask = optAutoRemask.checked;
       saveMaskOpts();
-    });
-  }
-  if (optMaskTyping) {
-    optMaskTyping.addEventListener("change", () => {
-      maskOpts.maskTyping = optMaskTyping.checked;
-      saveMaskOpts();
-      renderTypingBar();
     });
   }
   if (optMaskSeen) {
@@ -3007,7 +2997,6 @@
       const savedMask = JSON.parse(localStorage.getItem("voicelite_mask_opts") || "null");
       if (savedMask && typeof savedMask === "object") {
         maskOpts.autoRemask = Boolean(savedMask.autoRemask);
-        maskOpts.maskTyping = Boolean(savedMask.maskTyping);
         maskOpts.maskSeen = Boolean(savedMask.maskSeen);
       }
     } catch (_) {}
@@ -3044,8 +3033,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v33 · TURN"
-        : "Sẵn sàng · v33 · STUN";
+        ? "Sẵn sàng · v34 · TURN"
+        : "Sẵn sàng · v34 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
