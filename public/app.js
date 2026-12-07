@@ -131,6 +131,10 @@
   const isIOS =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isStandalonePWA = Boolean(
+    window.navigator.standalone ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+  );
   const isMobile =
     isIOS || /Android|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
   const supportsSinkId =
@@ -1663,6 +1667,7 @@
       }
 
       unlockAudioPlayback();
+      syncMediaSession(true);
       joinBtn.disabled = true;
       await acquireLocalMic();
       joinBtn.disabled = false;
@@ -1777,6 +1782,7 @@
     removeAllPeers();
     await stopLocalMic();
     stopCallTimer();
+    syncMediaSession(false);
     resetInCallChat();
 
     if (window.location.pathname !== "/") {
@@ -2466,6 +2472,20 @@
   // Static zero-animation privacy mask + battery saver (pauses UI timers while masked or screen locked)
   let maskActive = false;
 
+  function syncMediaSession(active) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = active ? "playing" : "none";
+      if (active) {
+        navigator.mediaSession.setActionHandler("play", () => unlockAudioPlayback());
+        navigator.mediaSession.setActionHandler("pause", () => {});
+      } else {
+        navigator.mediaSession.setActionHandler("play", null);
+        navigator.mediaSession.setActionHandler("pause", null);
+      }
+    } catch (_) {}
+  }
+
   function recoverConnections(tryMic = false) {
     if (!inCall) return;
     if (micAudioCtx && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed") {
@@ -2477,6 +2497,9 @@
       updateMicGain();
     }
     for (const peer of peers.values()) {
+      if (peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
+        peer.audioEl.play().catch(() => {});
+      }
       const st = peer.pc.connectionState || peer.pc.iceConnectionState;
       const ice = peer.pc.iceConnectionState;
       if (st === "disconnected" || st === "failed" || ice === "disconnected" || ice === "failed") {
@@ -2523,10 +2546,15 @@
 
   document.addEventListener("visibilitychange", syncUiTimers);
   window.addEventListener("online", () => recoverConnections(true));
+  window.addEventListener("pageshow", () => {
+    if (inCall) recoverConnections(true);
+  });
 
-  // Clean disconnect on mobile tab close (pagehide works reliably on iOS Safari)
-  window.addEventListener("pagehide", () => {
+  // In iOS Home Screen PWA (standalone), swiping home fires pagehide;
+  // do NOT tear down the live call on persisted/PWA pagehide so background audio can stay alive.
+  window.addEventListener("pagehide", (ev) => {
     closeCamPopup();
+    if (ev.persisted || (isIOS && isStandalonePWA)) return;
     if (signaling) signaling.disconnect();
     removeAllPeers();
   });
@@ -2629,8 +2657,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v25 · TURN"
-        : "Sẵn sàng · v25 · STUN";
+        ? "Sẵn sàng · v26 · TURN"
+        : "Sẵn sàng · v26 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
