@@ -70,8 +70,13 @@
   const chatHeaderAi = $("chat-header-ai");
   const chatBackBtn = $("chat-back-btn");
   const chatMaskBtn = $("chat-mask-btn");
+  const geminiMenuBtn = $("gemini-menu-btn");
   const geminiPanicBtn = $("gemini-panic-btn");
   const geminiBackBtn = $("gemini-back-btn");
+  const geminiMoreBtn = $("gemini-more-btn");
+  const geminiPlusIcon = $("gemini-plus-icon");
+  const chatSendSvg = $("chat-send-svg");
+  const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
   const chatComposer = $("chat-composer");
   const chatInput = $("chat-input");
@@ -145,29 +150,89 @@
   let chatHistory = []; // { id, isMe, senderName, realText, fakeText, timeStr, revealed, hideTimer }
   let chatSeq = 0;
 
+  const SVG_GEMINI_ACTIONS =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>' +
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg>' +
+    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
   const FAKE_AI_REPLIES = [
-    "AI đã đọc dữ liệu của bạn và hoàn tất kiểm tra sơ bộ.",
-    "AI chưa đọc được database, vui lòng kiểm tra lại kết nối hoặc phân quyền truy vấn.",
-    "Đã đối chiếu schema bảng dữ liệu: không phát hiện xung đột bản ghi.",
-    "Hệ thống đã ghi nhận bộ dữ liệu đầu vào và cập nhật chỉ mục tìm kiếm.",
-    "Không tìm thấy bản ghi trùng lặp trong truy vấn gần nhất, bạn có thể tiếp tục tổng hợp.",
-    "AI đang chờ bổ sung thêm trường dữ liệu còn thiếu ở cột tham chiếu để xuất báo cáo.",
-    "Kết quả kiểm tra log: thời gian phản hồi ổn định, chưa phát sinh cảnh báo mới.",
-    "Đã chuẩn hóa định dạng bảng theo đúng cấu trúc báo cáo nội bộ.",
-    "Câu truy vấn SQL đã được rút gọn và tối ưu hóa tốc độ đọc dữ liệu.",
-    "AI đã tóm tắt xong các chỉ số chính từ tài liệu bạn vừa cung cấp.",
-    "Phát hiện 2 dòng dữ liệu trống ở đầu vào, hệ thống đã tạm bỏ qua khi thống kê.",
-    "Hệ thống chưa đồng bộ xong bộ nhớ đệm (cache), vui lòng thử truy vấn lại sau ít phút.",
-    "Cấu trúc JSON hợp lệ. Bạn có thể chuyển sang bước kiểm thử tích hợp.",
-    "Đã hoàn tất phân loại dữ liệu theo nhóm ưu tiên công việc.",
-    "AI khuyến nghị bổ sung thêm dữ liệu mẫu kỳ trước để biểu đồ đối chiếu chính xác hơn.",
-    "Đã kiểm tra trạng thái API: phiên làm việc hiện tại vẫn đang ổn định.",
-    "Quá trình đối soát dữ liệu hoàn tất 100%, không có sai lệch tổng hợp.",
-    "Chưa thể trích xuất đầy đủ bảng từ nguồn hiện tại, hãy kiểm tra lại định dạng tệp.",
+    {
+      lead: "Tóm tắt:",
+      body: "Mình đã đọc xong cấu trúc bảng dữ liệu bạn cung cấp, tuy nhiên hệ thống hiện không có quyền truy cập trực tiếp vào database nội bộ hay danh sách mã chi tiết tại đơn vị của bạn.",
+      intro: "Để chuẩn hóa dữ liệu tốt hơn, bạn có thể rà soát theo cấu trúc chuẩn sau:",
+      bullets: [
+        ["Nhóm trường định danh:", "Mã bản ghi chính, mã phân loại và thời gian đồng bộ gần nhất."],
+        ["Trường đối soát:", "Kiểm tra các dòng bị thiếu giá trị (null) hoặc trùng lặp khóa trước khi tổng hợp."],
+      ],
+    },
+    {
+      lead: "Kết quả kiểm tra:",
+      body: "AI chưa đọc được database nguồn do phiên kết nối hiện tại chưa cấp quyền truy vấn trực tiếp vào bảng sản phẩm và tồn kho nội bộ.",
+      intro: "Bạn hãy kiểm tra lại 2 hạng mục kỹ thuật bên dưới:",
+      bullets: [
+        ["Phân quyền đọc (Read-only):", "Đảm bảo tài khoản API đã mở quyền đọc cho bảng báo cáo cần tra cứu."],
+        ["Định dạng dữ liệu đầu vào:", "Xuất mẫu bảng sang CSV hoặc JSON rút gọn để mình hỗ trợ phân tích nhanh hơn."],
+      ],
+    },
+    {
+      lead: "Phân tích sơ bộ:",
+      body: "Cấu trúc dữ liệu bạn vừa gửi đã khớp với quy ước báo cáo tiêu chuẩn, chưa phát hiện sai lệch về kiểu dữ liệu ở các cột chính.",
+      intro: "Một vài điểm nên bổ sung thêm cho bảng dữ liệu rõ ràng hơn:",
+      bullets: [
+        ["Chỉ số so sánh kỳ trước:", "Thêm cột tỷ lệ chênh lệch để dễ nhận diện biến động bất thường."],
+        ["Ghi chú nguồn cập nhật:", "Đánh dấu mốc giờ chốt dữ liệu gần nhất tránh trùng lặp khi ghép bảng."],
+      ],
+    },
+    {
+      lead: "Lưu ý hệ thống:",
+      body: "AI đã ghi nhận dữ liệu đầu vào nhưng bộ nhớ đệm truy vấn (cache) chưa đồng bộ xong toàn bộ bản ghi mới nhất từ máy chủ ERP.",
+      intro: "Trong lúc chờ đồng bộ, bạn có thể áp dụng cách kiểm tra thủ công sau:",
+      bullets: [
+        ["Lọc theo mã nhóm chính:", "Tách riêng nhóm mặt hàng chủ lực và nhóm phụ kiện để đối chiếu nhanh."],
+        ["Kiểm tra log đồng bộ:", "Xem lại mốc cập nhật cuối cùng trên bảng điều khiển nội bộ."],
+      ],
+    },
+    {
+      lead: "Tóm tắt nhanh:",
+      body: "Các quy tắc phân nhóm dữ liệu và đặt mã theo hệ thống quản lý hoàn toàn hợp lệ. Tuy nhiên mình không thể tự tra cứu số liệu thực tế đang lưu trên server riêng của công ty bạn.",
+      intro: "Các bước gợi ý để tối ưu quy trình kiểm tra dữ liệu:",
+      bullets: [
+        ["Chuẩn hóa tên cột:", "Giữ thống nhất không dấu và không khoảng trắng thừa khi nhập liệu."],
+        ["Bổ sung bộ lọc điều kiện:", "Loại bỏ các dòng trống trước khi chạy tổng hợp cuối ngày."],
+      ],
+    },
+    {
+      lead: "Đánh giá dữ liệu:",
+      body: "Truy vấn tổng hợp đã được rút gọn hợp lý, không phát hiện xung đột khóa chính hay vòng lặp thừa trong cấu trúc bảng.",
+      intro: "Để tăng tốc độ đọc khi lượng dữ liệu lớn hơn:",
+      bullets: [
+        ["Đánh chỉ mục (Index):", "Ưu tiên cột ngày tạo và mã phân loại thường xuyên dùng để lọc."],
+        ["Giới hạn phạm vi truy vấn:", "Chỉ chọn đúng các cột cần hiển thị thay vì quét toàn bộ bảng."],
+      ],
+    },
+    {
+      lead: "Gợi ý bổ sung:",
+      body: "AI đã đọc dữ liệu mẫu của bạn. Phần mô tả hiện tại khá ngắn gọn nhưng còn thiếu thông tin phân loại chi tiết theo nhóm danh mục.",
+      intro: "Bạn nên thêm 2 nhóm thông tin sau vào bảng báo cáo:",
+      bullets: [
+        ["Trạng thái xử lý:", "Phân rõ mục đã hoàn tất, đang chờ duyệt và cần đối soát lại."],
+        ["Mức độ ưu tiên:", "Sắp xếp theo thứ tự thời hạn để tiện theo dõi tiến độ trong ngày."],
+      ],
+    },
+    {
+      lead: "Kiểm tra định dạng:",
+      body: "Cấu trúc tệp và bảng thống kê đã hợp lệ, sẵn sàng để chuyển sang bước tổng hợp báo cáo định kỳ mà không gặp lỗi định dạng.",
+      intro: "Khuyến nghị trước khi lưu bản chính thức:",
+      bullets: [
+        ["Kiểm tra tổng đối chiếu:", "So lại tổng số dòng sau khi lọc với bảng gốc ban đầu."],
+        ["Sao lưu phiên bản:", "Đặt tên tệp kèm ngày tháng để dễ tra cứu lại khi cần."],
+      ],
+    },
   ];
 
   const FAKE_USER_PROMPTS = [
     "Kiểm tra lại dữ liệu giúp tôi, bổ sung dữ liệu tốt hơn.",
+    "Bạn có biết cấu trúc các mã hàng trên hệ thống ERP không?",
     "Đối chiếu lại bảng dữ liệu báo cáo tuần này giúp tôi.",
     "Kiểm tra giúp tôi xem database có đang bị lỗi kết nối không.",
     "Tối ưu lại câu truy vấn SQL này để chạy nhanh hơn giúp tôi.",
@@ -177,11 +242,7 @@
     "Kiểm tra xem các chỉ số đối soát giữa hai bảng đã khớp chưa.",
     "Gợi ý cách bổ sung dữ liệu còn thiếu để báo cáo chi tiết hơn.",
     "Phân tích nhanh nguyên nhân chậm truy vấn ở bước vừa rồi giúp tôi.",
-    "Kiểm tra lại định dạng JSON đầu ra có bị lỗi cú pháp không.",
     "Lọc giúp tôi các dòng dữ liệu trùng lặp trong danh sách này.",
-    "Đánh giá giúp tôi độ đầy đủ của tập dữ liệu trước khi tổng hợp.",
-    "Kiểm tra lại phân quyền đọc dữ liệu của tài khoản hệ thống giúp tôi.",
-    "Viết lại đoạn mô tả tổng kết dữ liệu cho ngắn gọn, rõ ràng hơn.",
   ];
 
   // Signaling & WebRTC state
@@ -2024,19 +2085,57 @@
         if (msg.isMe) {
           const pill = document.createElement("div");
           pill.className = "g-prompt-pill";
-          pill.textContent = displayText;
+          pill.textContent = msg.revealed ? msg.realText : msg.fakeText;
           turn.appendChild(pill);
         } else {
-          const row = document.createElement("div");
-          row.className = "g-ai-row";
-          const icon = document.createElement("span");
-          icon.className = "g-sparkle";
-          icon.innerHTML = SVG_GEMINI_SPARKLE;
-          const body = document.createElement("div");
-          body.className = "g-ai-body";
-          body.textContent = displayText;
-          row.append(icon, body);
-          turn.appendChild(row);
+          const block = document.createElement("div");
+          block.className = "g-ai-block";
+          if (msg.revealed) {
+            const p = document.createElement("p");
+            p.className = "g-ai-p";
+            p.textContent = msg.realText;
+            block.appendChild(p);
+          } else {
+            const tpl = msg.fakeText;
+            if (tpl && typeof tpl === "object") {
+              const p1 = document.createElement("p");
+              p1.className = "g-ai-p";
+              const strong = document.createElement("strong");
+              strong.textContent = `${tpl.lead} `;
+              p1.append(strong, document.createTextNode(tpl.body));
+              block.appendChild(p1);
+
+              if (tpl.intro) {
+                const p2 = document.createElement("p");
+                p2.className = "g-ai-p";
+                p2.textContent = tpl.intro;
+                block.appendChild(p2);
+              }
+              if (Array.isArray(tpl.bullets) && tpl.bullets.length > 0) {
+                const ul = document.createElement("ul");
+                ul.className = "g-ai-list";
+                for (const [bTitle, bText] of tpl.bullets) {
+                  const li = document.createElement("li");
+                  li.className = "g-ai-li";
+                  const bStrong = document.createElement("strong");
+                  bStrong.textContent = `${bTitle} `;
+                  li.append(bStrong, document.createTextNode(bText));
+                  ul.appendChild(li);
+                }
+                block.appendChild(ul);
+              }
+            } else {
+              const p = document.createElement("p");
+              p.className = "g-ai-p";
+              p.textContent = String(tpl || "");
+              block.appendChild(p);
+            }
+            const actions = document.createElement("div");
+            actions.className = "g-ai-actions";
+            actions.innerHTML = SVG_GEMINI_ACTIONS;
+            block.appendChild(actions);
+          }
+          turn.appendChild(block);
         }
 
         turn.addEventListener("click", () => toggleChatMessageReveal(msg.id));
@@ -2080,6 +2179,15 @@
     renderChatStream(true);
   }
 
+  function syncComposerIcons() {
+    if (!chatSendSvg || !geminiMicSvg || !geminiPlusIcon) return;
+    geminiPlusIcon.classList.toggle("hidden", !chatMaskOn);
+    const hasText = Boolean(chatInput && chatInput.value.trim());
+    const showMic = chatMaskOn && !hasText;
+    geminiMicSvg.classList.toggle("hidden", !showMic);
+    chatSendSvg.classList.toggle("hidden", showMic);
+  }
+
   function setChatMask(on) {
     chatMaskOn = Boolean(on);
     clearAllChatTimers();
@@ -2089,7 +2197,8 @@
     if (chatHeaderAi) chatHeaderAi.classList.toggle("hidden", !chatMaskOn);
     if (chatMaskBtn) chatMaskBtn.setAttribute("aria-pressed", String(chatMaskOn));
     if (maskToggleBtn && chatOpen) maskToggleBtn.setAttribute("aria-pressed", String(chatMaskOn));
-    if (chatInput) chatInput.placeholder = chatMaskOn ? "Hỏi Gemini..." : "Nhắn tin...";
+    if (chatInput) chatInput.placeholder = chatMaskOn ? "Hỏi Gemini" : "Nhắn tin...";
+    syncComposerIcons();
     if (chatOpen) {
       document.title = chatMaskOn ? "Gemini" : "Gọi thoại";
     }
@@ -2133,8 +2242,11 @@
   if (openChatBtn) openChatBtn.addEventListener("click", openInCallChat);
   if (chatBackBtn) chatBackBtn.addEventListener("click", closeInCallChat);
   if (chatMaskBtn) chatMaskBtn.addEventListener("click", () => setChatMask(!chatMaskOn));
+  if (geminiMenuBtn) geminiMenuBtn.addEventListener("click", hideAllRevealedMessages);
   if (geminiPanicBtn) geminiPanicBtn.addEventListener("click", hideAllRevealedMessages);
   if (geminiBackBtn) geminiBackBtn.addEventListener("click", closeInCallChat);
+  if (geminiMoreBtn) geminiMoreBtn.addEventListener("click", () => setChatMask(false));
+  if (chatInput) chatInput.addEventListener("input", syncComposerIcons);
 
   if (chatComposer) {
     chatComposer.addEventListener("submit", (e) => {
@@ -2150,6 +2262,7 @@
         }
       }
       chatInput.value = "";
+      syncComposerIcons();
       addChatMessage(myName, text, true);
     });
   }
@@ -2323,8 +2436,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v22 · TURN"
-        : "Sẵn sàng · v22 · STUN";
+        ? "Sẵn sàng · v23 · TURN"
+        : "Sẵn sàng · v23 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
