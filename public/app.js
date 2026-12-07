@@ -139,6 +139,7 @@
   const isIOS =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(navigator.userAgent);
   const isStandalonePWA = Boolean(
     window.navigator.standalone ||
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
@@ -1713,6 +1714,7 @@
 
       unlockAudioPlayback();
       syncMediaSession(true);
+      requestAndroidNotificationPermission();
       joinBtn.disabled = true;
       await acquireLocalMic();
       joinBtn.disabled = false;
@@ -1784,9 +1786,12 @@
         if (chatOpen && !chatMaskOn && !document.hidden) {
           markRemoteMessageSeen(msg);
         }
+        if (document.hidden) {
+          showAndroidBackgroundNotification(displayName, text);
+        }
         if (!chatOpen) {
           if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
-          if (!maskActive) {
+          if (!document.hidden && !maskActive) {
             showToast(`Tin nhắn mới từ ${displayName}`);
           }
         }
@@ -2439,9 +2444,12 @@
       if (chatOpen && !chatMaskOn && !document.hidden) {
         markRemoteMessageSeen(msg);
       }
+      if (document.hidden) {
+        showAndroidBackgroundNotification(displayName, "Đã gửi một hình ảnh");
+      }
       if (!chatOpen) {
         if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
-        if (!maskActive) {
+        if (!document.hidden && !maskActive) {
           showToast(`Ảnh mới từ ${displayName}`);
         }
       }
@@ -2824,6 +2832,56 @@
   // Static zero-animation privacy mask + battery saver (pauses UI timers while masked or screen locked)
   let maskActive = false;
 
+  // Android-only background chat notifications (strictly skipped on iOS)
+  let swRegPromise = null;
+
+  function ensureNotificationSw() {
+    if (isIOS || !isAndroid || !("serviceWorker" in navigator)) return Promise.resolve(null);
+    if (!swRegPromise) {
+      swRegPromise = navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => reg)
+        .catch(() => null);
+    }
+    return swRegPromise;
+  }
+
+  function requestAndroidNotificationPermission() {
+    if (isIOS || !isAndroid || !("Notification" in window)) return;
+    ensureNotificationSw();
+    if (Notification.permission === "default") {
+      try {
+        Notification.requestPermission().catch(() => {});
+      } catch (_) {}
+    }
+  }
+
+  async function showAndroidBackgroundNotification(senderName, messageText) {
+    if (isIOS || !isAndroid || !document.hidden) return;
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+
+    const cleanName = (senderName || "Người kia").trim();
+    const cleanBody = (messageText || "").trim();
+    const title = `${cleanName} : ${cleanBody}`;
+    const opts = {
+      body: cleanBody,
+      tag: "voicelite-chat-msg",
+      renotify: true,
+    };
+
+    try {
+      const reg = await ensureNotificationSw();
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(cleanName, opts);
+        return;
+      }
+    } catch (_) {}
+
+    try {
+      new Notification(title, { tag: "voicelite-chat-msg" });
+    } catch (_) {}
+  }
+
   function syncMediaSession(active) {
     if (!("mediaSession" in navigator)) return;
     try {
@@ -3033,8 +3091,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v34 · TURN"
-        : "Sẵn sàng · v34 · STUN";
+        ? "Sẵn sàng · v35 · TURN"
+        : "Sẵn sàng · v35 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
