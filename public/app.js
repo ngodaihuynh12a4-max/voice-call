@@ -11,6 +11,9 @@
   const roomInput = $("room-input");
   const randomRoomBtn = $("random-room-btn");
   const joinBtn = $("join-btn");
+  const recentRoomsWrap = $("recent-rooms-wrap");
+  const recentRoomsList = $("recent-rooms-list");
+  const clearRecentBtn = $("clear-recent-btn");
   const backendDot = $("backend-dot");
   const backendBadge = $("backend-badge");
 
@@ -25,6 +28,8 @@
     '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
   const SVG_MUTE_BADGE =
     '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M5 10v2a7 7 0 0 0 12 5"/></svg>';
+  const SVG_PHONE_SM =
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
 
   const roomCodeDisplay = $("room-code-display");
   const shareBtn = $("share-btn");
@@ -1519,6 +1524,7 @@
 
       const enteredName = nameInput.value.trim() || "Khách";
       localStorage.setItem("voicelite_name", enteredName);
+      saveRecentRoom(code);
 
       roomId = code;
       myName = enteredName;
@@ -1870,6 +1876,62 @@
     removeAllPeers();
   });
 
+  // Recent rooms (1-tap quick join in lobby)
+  const RECENT_ROOMS_KEY = "voicelite_recent_rooms";
+
+  function loadRecentRooms() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(RECENT_ROOMS_KEY) || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map((c) => sanitizeRoom(String(c))).filter(Boolean).slice(0, 3);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveRecentRoom(code) {
+    const clean = sanitizeRoom(code);
+    if (!clean) return;
+    const list = [clean, ...loadRecentRooms().filter((c) => c !== clean)].slice(0, 3);
+    try {
+      localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list));
+    } catch (_) {}
+    renderRecentRooms();
+  }
+
+  function renderRecentRooms() {
+    if (!recentRoomsWrap || !recentRoomsList) return;
+    const list = loadRecentRooms();
+    recentRoomsList.innerHTML = "";
+    if (list.length === 0) {
+      recentRoomsWrap.classList.add("hidden");
+      return;
+    }
+    recentRoomsWrap.classList.remove("hidden");
+    for (const code of list) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "recent-room-btn";
+      btn.innerHTML = `${SVG_PHONE_SM}<span></span>`;
+      btn.querySelector("span").textContent = code;
+      btn.addEventListener("click", () => {
+        roomInput.value = code;
+        updateJoinBtnText();
+        joinRoom();
+      });
+      recentRoomsList.appendChild(btn);
+    }
+  }
+
+  if (clearRecentBtn) {
+    clearRecentBtn.addEventListener("click", () => {
+      try {
+        localStorage.removeItem(RECENT_ROOMS_KEY);
+      } catch (_) {}
+      renderRecentRooms();
+    });
+  }
+
   // Init
   async function init() {
     const savedName = localStorage.getItem("voicelite_name");
@@ -1878,6 +1940,7 @@
     const initialRoom = parseInitialRoom();
     if (initialRoom) roomInput.value = initialRoom;
     updateJoinBtnText();
+    renderRecentRooms();
 
     if (isIOS) {
       iosVolumeNote.classList.remove("hidden");
@@ -1905,8 +1968,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v18 · TURN"
-        : "Sẵn sàng · v18 · STUN";
+        ? "Sẵn sàng · v19 · TURN"
+        : "Sẵn sàng · v19 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";

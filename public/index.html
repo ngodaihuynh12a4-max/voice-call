@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Gọi thoại</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/ios.css?v=18" />
+  <link rel="stylesheet" href="/ios.css?v=19" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt màn hình AI Training ở góc trên cùng bên trái -->
@@ -52,6 +52,14 @@
       <button id="join-btn" type="button" class="btn-call-primary">
         Tạo phòng &amp; Gọi
       </button>
+
+      <div id="recent-rooms-wrap" class="recent-rooms hidden">
+        <div class="recent-rooms-head">
+          <span>Phòng gần nhất</span>
+          <button id="clear-recent-btn" type="button" class="recent-clear-btn">Xóa</button>
+        </div>
+        <div id="recent-rooms-list" class="recent-rooms-list"></div>
+      </div>
 
       <div class="lobby-status">
         <span id="backend-dot" class="status-dot-sm"></span>
@@ -223,6 +231,6 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/app.js?v=18"></script>
+  <script src="/app.js?v=19"></script>
 </body>
 </html>

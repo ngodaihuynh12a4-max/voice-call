@@ -189,6 +189,59 @@ button {
   cursor: not-allowed;
 }
 
+.recent-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recent-rooms-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 0.78rem;
+  color: var(--text-3);
+}
+
+.recent-clear-btn {
+  font-size: 0.78rem;
+  color: var(--text-3);
+  padding: 2px 4px;
+}
+
+.recent-clear-btn:active {
+  color: var(--text);
+}
+
+.recent-rooms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recent-room-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.recent-room-btn:active {
+  background: var(--glass);
+}
+
+.recent-room-btn svg {
+  color: var(--green);
+  flex-shrink: 0;
+}
+
 .lobby-status {
   display: flex;
   align-items: center;
