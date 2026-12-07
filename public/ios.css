@@ -731,6 +731,7 @@ body.is-chat-ai .mask-trigger {
 
 /* ==================== STANDALONE CHAT + GEMINI AI MASK ==================== */
 .chat-screen {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1015,13 +1016,96 @@ body.is-chat-ai .mask-trigger {
   color: #7c7f82;
 }
 
-.gemini-plus-icon {
-  color: #e3e3e3;
+.chat-plus-btn {
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 50%;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
+}
+
+.chat-plus-btn:active {
+  background: var(--glass);
+}
+
+.chat-screen.is-ai-mask .chat-plus-btn {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  color: #e3e3e3;
+}
+
+/* Compact floating camera preview popup above + button */
+.cam-popup {
+  position: absolute;
+  left: 4px;
+  bottom: 68px;
+  width: 156px;
+  height: 204px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0d0e0f;
+  border: 1px solid #333537;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+}
+
+.cam-preview-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: pointer;
+  background: #000000;
+}
+
+.cam-popup-tools {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  justify-content: space-between;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.cam-tool-btn {
+  pointer-events: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+
+.cam-popup-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 5px 8px;
+  background: rgba(0, 0, 0, 0.58);
+  color: #e5e7eb;
+  font-size: 0.72rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.chat-img-thumb {
+  display: block;
+  max-width: 210px;
+  max-height: 260px;
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  margin-top: 4px;
+  object-fit: cover;
 }
 
 /* Composer */

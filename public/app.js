@@ -74,7 +74,11 @@
   const geminiPanicBtn = $("gemini-panic-btn");
   const geminiBackBtn = $("gemini-back-btn");
   const geminiMoreBtn = $("gemini-more-btn");
-  const geminiPlusIcon = $("gemini-plus-icon");
+  const chatPhotoBtn = $("chat-photo-btn");
+  const camPopup = $("cam-popup");
+  const camPreviewVideo = $("cam-preview-video");
+  const camFlipBtn = $("cam-flip-btn");
+  const camCloseBtn = $("cam-close-btn");
   const chatSendSvg = $("chat-send-svg");
   const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
@@ -1495,6 +1499,12 @@
             if (typeof handlers.onChat === "function") {
               handlers.onChat(payload.from, payload.name || "Người kia", String(payload.text));
             }
+          })
+          .on("broadcast", { event: "chat_img" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId) return;
+            if (typeof handlers.onChatImageChunk === "function") {
+              handlers.onChatImageChunk(payload);
+            }
           });
 
         channel.subscribe(async (status) => {
@@ -1570,6 +1580,32 @@
           event: "chat",
           payload: { from: localPeerId, name: senderName || "Khách", text },
         });
+        return true;
+      },
+      sendChatImage(dataUrl, senderName) {
+        if (!channel || !isSubscribed || !dataUrl) return false;
+        const CHUNK_SIZE = 18000;
+        const total = Math.ceil(dataUrl.length / CHUNK_SIZE);
+        if (total <= 0 || total > 20) return false;
+        const imgId = generatePeerId();
+        for (let idx = 0; idx < total; idx++) {
+          const chunk = dataUrl.slice(idx * CHUNK_SIZE, (idx + 1) * CHUNK_SIZE);
+          setTimeout(() => {
+            if (!channel || !isSubscribed || closedByUser) return;
+            channel.send({
+              type: "broadcast",
+              event: "chat_img",
+              payload: {
+                from: localPeerId,
+                name: senderName || "Khách",
+                imgId,
+                idx,
+                total,
+                chunk,
+              },
+            });
+          }, idx * 35);
+        }
         return true;
       },
       disconnect() {
@@ -1700,6 +1736,9 @@
             showToast(`Tin nhắn mới từ ${displayName}`);
           }
         }
+      },
+      onChatImageChunk(payload) {
+        handleIncomingChatImageChunk(payload);
       },
       onReconnecting() {
         if (!inCall) return;
@@ -2050,16 +2089,40 @@
         if (msg.isMe) {
           const pill = document.createElement("div");
           pill.className = "g-prompt-pill";
-          pill.textContent = msg.revealed ? msg.realText : msg.fakeText;
+          if (msg.revealed) {
+            if (msg.realText) {
+              const txt = document.createElement("div");
+              txt.textContent = msg.realText;
+              pill.appendChild(txt);
+            }
+            if (msg.imageUrl) {
+              const img = document.createElement("img");
+              img.className = "chat-img-thumb";
+              img.src = msg.imageUrl;
+              img.alt = "Ảnh đã gửi";
+              pill.appendChild(img);
+            }
+          } else {
+            pill.textContent = msg.fakeText;
+          }
           turn.appendChild(pill);
         } else {
           const block = document.createElement("div");
           block.className = "g-ai-block";
           if (msg.revealed) {
-            const p = document.createElement("p");
-            p.className = "g-ai-p";
-            p.textContent = msg.realText;
-            block.appendChild(p);
+            if (msg.realText) {
+              const p = document.createElement("p");
+              p.className = "g-ai-p";
+              p.textContent = msg.realText;
+              block.appendChild(p);
+            }
+            if (msg.imageUrl) {
+              const img = document.createElement("img");
+              img.className = "chat-img-thumb";
+              img.src = msg.imageUrl;
+              img.alt = "Ảnh nhận được";
+              block.appendChild(img);
+            }
           } else {
             const tpl = msg.fakeText;
             if (tpl && typeof tpl === "object") {
@@ -2111,9 +2174,19 @@
         const meta = document.createElement("div");
         meta.className = "c-msg-meta";
         meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}`;
-        const body = document.createElement("div");
-        body.textContent = msg.realText;
-        bubble.append(meta, body);
+        bubble.appendChild(meta);
+        if (msg.realText) {
+          const body = document.createElement("div");
+          body.textContent = msg.realText;
+          bubble.appendChild(body);
+        }
+        if (msg.imageUrl) {
+          const img = document.createElement("img");
+          img.className = "chat-img-thumb";
+          img.src = msg.imageUrl;
+          img.alt = "Ảnh trong phòng";
+          bubble.appendChild(img);
+        }
         chatStreamEl.appendChild(bubble);
       }
     }
@@ -2123,7 +2196,7 @@
     }
   }
 
-  function addChatMessage(senderName, realText, isMe) {
+  function addChatMessage(senderName, realText, isMe, imageUrl = "") {
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
@@ -2131,7 +2204,8 @@
       id: ++chatSeq,
       isMe,
       senderName,
-      realText,
+      realText: realText || "",
+      imageUrl: imageUrl || "",
       fakeText: pickFakeText(isMe),
       timeStr: `${hh}:${mm}`,
       revealed: false,
@@ -2144,9 +2218,153 @@
     renderChatStream(true);
   }
 
+  // Incoming chunked image assembler (memory-only, auto-expires incomplete chunks)
+  const incomingImages = new Map();
+
+  function handleIncomingChatImageChunk(payload) {
+    const { from, name, imgId, idx, total, chunk } = payload || {};
+    if (!imgId || typeof idx !== "number" || typeof total !== "number" || total <= 0 || total > 20 || !chunk) {
+      return;
+    }
+    let bucket = incomingImages.get(imgId);
+    if (!bucket) {
+      bucket = {
+        from,
+        name,
+        total,
+        parts: new Array(total),
+        received: 0,
+        timer: setTimeout(() => incomingImages.delete(imgId), 20000),
+      };
+      incomingImages.set(imgId, bucket);
+    }
+    if (bucket.parts[idx] === undefined) {
+      bucket.parts[idx] = String(chunk);
+      bucket.received++;
+    }
+    if (bucket.received === bucket.total) {
+      clearTimeout(bucket.timer);
+      incomingImages.delete(imgId);
+      const dataUrl = bucket.parts.join("");
+      if (!dataUrl.startsWith("data:image/")) return;
+      const peer = peers.get(from);
+      const displayName = (peer && peer.name) || name || "Người kia";
+      addChatMessage(displayName, "", false, dataUrl);
+      if (!chatOpen) {
+        if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
+        if (!maskActive) {
+          showToast(`Ảnh mới từ ${displayName}`);
+        }
+      }
+    }
+  }
+
+  // Compact floating camera preview popup (+ button -> tap preview to snap & send)
+  let camStream = null;
+  let camFacing = "environment";
+  let camBusy = false;
+
+  function closeCamPopup() {
+    if (camStream) {
+      for (const t of camStream.getTracks()) {
+        try { t.stop(); } catch (_) {}
+      }
+      camStream = null;
+    }
+    if (camPreviewVideo) camPreviewVideo.srcObject = null;
+    if (camPopup) camPopup.classList.add("hidden");
+    camBusy = false;
+  }
+
+  async function openCamPopup() {
+    if (!inCall || !chatOpen || !camPopup || !camPreviewVideo) return;
+    if (camStream) {
+      closeCamPopup();
+      return;
+    }
+    if (camBusy) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast("Trình duyệt không hỗ trợ mở camera.");
+      return;
+    }
+    camBusy = true;
+    try {
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: camFacing },
+            width: { ideal: 960 },
+            height: { ideal: 1280 },
+          },
+          audio: false, // Never touch active call microphone!
+        });
+      } catch (_) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      if (!inCall || !chatOpen) {
+        for (const t of stream.getTracks()) { try { t.stop(); } catch (_) {} }
+        return;
+      }
+      camStream = stream;
+      camPreviewVideo.srcObject = stream;
+      camPopup.classList.remove("hidden");
+      camPreviewVideo.play().catch(() => {});
+    } catch (_) {
+      showToast("Không mở được camera (cần cấp quyền Camera).");
+      closeCamPopup();
+    } finally {
+      camBusy = false;
+    }
+  }
+
+  async function flipCameraFacing() {
+    camFacing = camFacing === "environment" ? "user" : "environment";
+    if (!camStream) return;
+    closeCamPopup();
+    await openCamPopup();
+  }
+
+  function captureAndSendPhoto() {
+    if (!camStream || !camPreviewVideo || !inCall) return;
+    const vw = camPreviewVideo.videoWidth;
+    const vh = camPreviewVideo.videoHeight;
+    if (!vw || !vh) return;
+
+    const maxEdge = 840;
+    const scale = Math.min(1, maxEdge / Math.max(vw, vh));
+    const cw = Math.max(1, Math.round(vw * scale));
+    const ch = Math.max(1, Math.round(vh * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      closeCamPopup();
+      return;
+    }
+    ctx.drawImage(camPreviewVideo, 0, 0, cw, ch);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    closeCamPopup();
+
+    if (signaling && typeof signaling.sendChatImage === "function") {
+      const ok = signaling.sendChatImage(dataUrl, myName);
+      if (!ok) {
+        if (!chatMaskOn) showToast("Đang kết nối lại, thử chụp lại sau vài giây");
+        return;
+      }
+    }
+    addChatMessage(myName, "", true, dataUrl);
+  }
+
+  if (chatPhotoBtn) chatPhotoBtn.addEventListener("click", openCamPopup);
+  if (camCloseBtn) camCloseBtn.addEventListener("click", (e) => { e.stopPropagation(); closeCamPopup(); });
+  if (camFlipBtn) camFlipBtn.addEventListener("click", (e) => { e.stopPropagation(); flipCameraFacing(); });
+  if (camPreviewVideo) camPreviewVideo.addEventListener("click", captureAndSendPhoto);
+
   function syncComposerIcons() {
-    if (!chatSendSvg || !geminiMicSvg || !geminiPlusIcon) return;
-    geminiPlusIcon.classList.toggle("hidden", !chatMaskOn);
+    if (!chatSendSvg || !geminiMicSvg) return;
     const hasText = Boolean(chatInput && chatInput.value.trim());
     const showMic = chatMaskOn && !hasText;
     geminiMicSvg.classList.toggle("hidden", !showMic);
@@ -2183,6 +2401,7 @@
   function closeInCallChat() {
     if (!chatOpen) return;
     chatOpen = false;
+    closeCamPopup();
     clearTempUnmaskTimer();
     hideAllRevealedMessages();
     document.body.classList.remove("is-chat-ai");
@@ -2195,8 +2414,11 @@
   function resetInCallChat() {
     chatOpen = false;
     chatMaskOn = false;
+    closeCamPopup();
     clearTempUnmaskTimer();
     clearAllChatTimers();
+    for (const b of incomingImages.values()) clearTimeout(b.timer);
+    incomingImages.clear();
     chatHistory = [];
     qaCursor = -1;
     pendingReplyPair = null;
@@ -2304,6 +2526,7 @@
 
   // Clean disconnect on mobile tab close (pagehide works reliably on iOS Safari)
   window.addEventListener("pagehide", () => {
+    closeCamPopup();
     if (signaling) signaling.disconnect();
     removeAllPeers();
   });
@@ -2406,8 +2629,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v24 · TURN"
-        : "Sẵn sàng · v24 · STUN";
+        ? "Sẵn sàng · v25 · TURN"
+        : "Sẵn sàng · v25 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
