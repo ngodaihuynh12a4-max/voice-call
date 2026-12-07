@@ -59,6 +59,16 @@
   const outputDeviceNote = $("output-device-note");
   const inputDeviceSelect = $("input-device-select");
   const toggleNs = $("toggle-ns");
+  const toggleHpf = $("toggle-hpf");
+  const sleepTimerStatus = $("sleep-timer-status");
+  const sleepTimerGroup = $("sleep-timer-group");
+  const chatPanelBtn = $("chat-panel-btn");
+  const chatUnreadDot = $("chat-unread-dot");
+  const chatPanel = $("chat-panel");
+  const closeChatPanelBtn = $("close-chat-panel-btn");
+  const chatMessagesEl = $("chat-messages");
+  const chatForm = $("chat-form");
+  const chatInput = $("chat-input");
   const leaveBtn = $("leave-btn");
   const speakerConfirmModal = $("speaker-confirm-modal");
   const speakerModalTitle = $("speaker-modal-title");
@@ -92,6 +102,7 @@
   let localStream = null;
   let micAudioCtx = null;
   let micSourceNode = null;
+  let micHpfNode = null;
   let micGainNode = null;
   let micAnalyser = null;
   let micDestStream = null;
@@ -120,7 +131,10 @@
     noiseSuppression: true,
     echoCancellation: false,
     autoGainControl: false,
+    windFilter: true,
   };
+  let sleepTimeout = null;
+  let sleepMinutes = 0;
 
   // Signaling & WebRTC state
   let signaling = null;
@@ -362,6 +376,19 @@
     if (!active) selfSpeaking = false;
   }
 
+  function applyWindFilterNode() {
+    if (!micHpfNode) return;
+    try {
+      if (audioPrefs.windFilter) {
+        micHpfNode.type = "highpass";
+        micHpfNode.frequency.value = 85;
+        micHpfNode.Q.value = 0.707;
+      } else {
+        micHpfNode.type = "allpass";
+      }
+    } catch (_) {}
+  }
+
   function attachStreamToMicPipeline(stream) {
     localStream = stream;
     const rawTrack = stream.getAudioTracks()[0];
@@ -376,9 +403,12 @@
     try {
       if (!micAudioCtx || micAudioCtx.state === "closed") {
         micAudioCtx = new AudioCtx();
+        micHpfNode = micAudioCtx.createBiquadFilter();
+        applyWindFilterNode();
         micGainNode = micAudioCtx.createGain();
         const dest = micAudioCtx.createMediaStreamDestination();
         micDestStream = dest.stream;
+        micHpfNode.connect(micGainNode);
         micGainNode.connect(dest);
         micAudioCtx.onstatechange = () => {
           if (inCall && micAudioCtx && micAudioCtx.state === "running") {
@@ -393,7 +423,7 @@
         try { micSourceNode.disconnect(); } catch (_) {}
       }
       micSourceNode = micAudioCtx.createMediaStreamSource(stream);
-      micSourceNode.connect(micGainNode);
+      micSourceNode.connect(micHpfNode || micGainNode);
     } catch (err) {
       console.warn("WebAudio pipeline fallback to raw track:", err);
     }
@@ -417,6 +447,10 @@
     if (micSourceNode) {
       try { micSourceNode.disconnect(); } catch (_) {}
       micSourceNode = null;
+    }
+    if (micHpfNode) {
+      try { micHpfNode.disconnect(); } catch (_) {}
+      micHpfNode = null;
     }
     if (micGainNode) {
       try { micGainNode.disconnect(); } catch (_) {}
@@ -1417,6 +1451,12 @@
           .on("broadcast", { event: "state" }, ({ payload }) => {
             if (!payload || !payload.from || payload.from === localPeerId) return;
             handlers.onPeerState(payload.from, Boolean(payload.muted));
+          })
+          .on("broadcast", { event: "chat" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId || !payload.text) return;
+            if (typeof handlers.onChat === "function") {
+              handlers.onChat(payload.from, payload.name || "Người kia", String(payload.text));
+            }
           });
 
         channel.subscribe(async (status) => {
@@ -1485,6 +1525,15 @@
           payload: { from: localPeerId, muted: currentMuted },
         });
       },
+      sendChat(text, senderName) {
+        if (!channel || !isSubscribed) return false;
+        channel.send({
+          type: "broadcast",
+          event: "chat",
+          payload: { from: localPeerId, name: senderName || "Khách", text },
+        });
+        return true;
+      },
       disconnect() {
         closedByUser = true;
         isSubscribed = false;
@@ -1533,10 +1582,9 @@
       lastBroadcastMuted = null;
       inCall = true;
 
-      // Update URL so refreshing or sharing keeps the same room
-      const targetPath = `/r/${encodeURIComponent(roomId)}`;
-      if (window.location.pathname !== targetPath) {
-        window.history.replaceState(null, "", targetPath);
+      // Keep address bar cleanly at "/" so browser history never stores room codes
+      if (window.location.pathname !== "/" || window.location.search) {
+        window.history.replaceState(null, "", "/");
       }
 
       unlockAudioPlayback();
@@ -1603,6 +1651,18 @@
       onSignal(fromId, payload) {
         handleIncomingSignal(fromId, payload);
       },
+      onChat(fromId, senderName, text) {
+        const peer = peers.get(fromId);
+        const displayName = (peer && peer.name) || senderName || "Người kia";
+        appendChatMessage(displayName, text, false);
+        if (chatPanel && chatPanel.classList.contains("hidden")) {
+          if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
+          if (!maskActive) {
+            const preview = text.length > 36 ? `${text.slice(0, 36)}...` : text;
+            showToast(`${displayName}: ${preview}`);
+          }
+        }
+      },
       onReconnecting() {
         if (!inCall) return;
         callStatusDot.className = "chip-dot";
@@ -1640,8 +1700,10 @@
     removeAllPeers();
     await stopLocalMic();
     stopCallTimer();
+    clearSleepTimer();
+    resetChatMessages();
 
-    if (window.location.pathname !== "/") {
+    if (window.location.pathname !== "/" || window.location.search) {
       window.history.replaceState(null, "", "/");
     }
     updateJoinBtnText();
@@ -1653,6 +1715,9 @@
     audioPanel.classList.add("hidden");
     audioPanelBtn.classList.remove("is-inverted");
     audioPanelBtn.setAttribute("aria-pressed", "false");
+    if (chatPanel) chatPanel.classList.add("hidden");
+    if (chatPanelBtn) chatPanelBtn.setAttribute("aria-pressed", "false");
+    if (chatUnreadDot) chatUnreadDot.classList.add("hidden");
     callView.classList.add("hidden");
     lobbyView.classList.remove("hidden");
   }
@@ -1809,6 +1874,136 @@
 
   toggleNs.addEventListener("change", handleAudioFilterChange);
 
+  if (toggleHpf) {
+    toggleHpf.addEventListener("change", () => {
+      audioPrefs.windFilter = toggleHpf.checked;
+      try {
+        localStorage.setItem("voicelite_hpf", audioPrefs.windFilter ? "1" : "0");
+      } catch (_) {}
+      applyWindFilterNode();
+      showToast(audioPrefs.windFilter ? "Đã bật lọc gió & ù quạt 85Hz" : "Đã tắt lọc gió & ù quạt");
+    });
+  }
+
+  // Sleep Timer (single one-shot setTimeout -> 0 polling, 0 battery overhead)
+  function clearSleepTimer() {
+    clearTimeout(sleepTimeout);
+    sleepTimeout = null;
+    sleepMinutes = 0;
+    if (sleepTimerStatus) sleepTimerStatus.textContent = "Tắt";
+    if (sleepTimerGroup) {
+      for (const b of sleepTimerGroup.querySelectorAll(".seg-btn")) {
+        b.classList.toggle("is-active", Number(b.dataset.mins) === 0);
+      }
+    }
+  }
+
+  function setSleepTimer(mins) {
+    clearTimeout(sleepTimeout);
+    sleepTimeout = null;
+    sleepMinutes = mins;
+    if (sleepTimerGroup) {
+      for (const b of sleepTimerGroup.querySelectorAll(".seg-btn")) {
+        b.classList.toggle("is-active", Number(b.dataset.mins) === mins);
+      }
+    }
+    if (!mins || mins <= 0) {
+      if (sleepTimerStatus) sleepTimerStatus.textContent = "Tắt";
+      showToast("Đã tắt hẹn giờ cúp máy");
+      return;
+    }
+    const endAt = new Date(Date.now() + mins * 60000);
+    const hh = String(endAt.getHours()).padStart(2, "0");
+    const mm = String(endAt.getMinutes()).padStart(2, "0");
+    if (sleepTimerStatus) sleepTimerStatus.textContent = `Cúp lúc ${hh}:${mm}`;
+    showToast(`Sẽ tự cúp máy lúc ${hh}:${mm}`);
+    sleepTimeout = setTimeout(() => {
+      sleepTimeout = null;
+      if (inCall) {
+        showToast("Hết giờ hẹn · Đã tự cúp máy");
+        leaveRoom();
+      }
+    }, mins * 60000);
+  }
+
+  if (sleepTimerGroup) {
+    sleepTimerGroup.addEventListener("click", (e) => {
+      const btn = e.target.closest(".seg-btn");
+      if (!btn) return;
+      setSleepTimer(Number(btn.dataset.mins) || 0);
+    });
+  }
+
+  // Ephemeral quick chat inside call (memory-only, cleared on leave, zero DB)
+  function resetChatMessages() {
+    if (!chatMessagesEl) return;
+    chatMessagesEl.innerHTML = '<div class="chat-empty">Chưa có tin nhắn nào</div>';
+    if (chatInput) chatInput.value = "";
+  }
+
+  function appendChatMessage(senderName, text, isMe) {
+    if (!chatMessagesEl) return;
+    const emptyEl = chatMessagesEl.querySelector(".chat-empty");
+    if (emptyEl) emptyEl.remove();
+
+    const item = document.createElement("div");
+    item.className = `chat-msg${isMe ? " is-me" : ""}`;
+
+    const meta = document.createElement("div");
+    meta.className = "chat-msg-meta";
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    meta.textContent = `${isMe ? "Bạn" : senderName} · ${hh}:${mm}`;
+
+    const body = document.createElement("div");
+    body.textContent = text;
+
+    item.append(meta, body);
+    chatMessagesEl.appendChild(item);
+
+    while (chatMessagesEl.children.length > 80) {
+      chatMessagesEl.firstElementChild.remove();
+    }
+    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  }
+
+  function toggleChatPanel(forceOpen) {
+    if (!chatPanel || !chatPanelBtn) return;
+    const willOpen = typeof forceOpen === "boolean" ? forceOpen : chatPanel.classList.contains("hidden");
+    chatPanel.classList.toggle("hidden", !willOpen);
+    chatPanelBtn.setAttribute("aria-pressed", String(willOpen));
+    if (willOpen) {
+      if (chatUnreadDot) chatUnreadDot.classList.add("hidden");
+      if (chatMessagesEl) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+  }
+
+  if (chatPanelBtn) chatPanelBtn.addEventListener("click", () => toggleChatPanel());
+  if (closeChatPanelBtn) closeChatPanelBtn.addEventListener("click", () => toggleChatPanel(false));
+  if (chatPanel) {
+    chatPanel.addEventListener("click", (e) => {
+      if (e.target === chatPanel) toggleChatPanel(false);
+    });
+  }
+  if (chatForm) {
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!inCall || !chatInput) return;
+      const text = chatInput.value.trim().slice(0, 300);
+      if (!text) return;
+      if (signaling && typeof signaling.sendChat === "function") {
+        const ok = signaling.sendChat(text, myName);
+        if (!ok) {
+          showToast("Đang kết nối lại, thử gửi sau vài giây");
+          return;
+        }
+      }
+      appendChatMessage(myName, text, true);
+      chatInput.value = "";
+    });
+  }
+
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", refreshAudioDevices);
   }
@@ -1937,8 +2132,20 @@
     const savedName = localStorage.getItem("voicelite_name");
     if (savedName) nameInput.value = savedName;
 
+    try {
+      const savedHpf = localStorage.getItem("voicelite_hpf");
+      if (savedHpf === "0") audioPrefs.windFilter = false;
+      if (toggleHpf) toggleHpf.checked = audioPrefs.windFilter;
+    } catch (_) {}
+
     const initialRoom = parseInitialRoom();
-    if (initialRoom) roomInput.value = initialRoom;
+    if (initialRoom) {
+      roomInput.value = initialRoom;
+      // Immediately strip /r/<room> from address bar so browser history stays clean
+      if (window.location.pathname !== "/" || window.location.search) {
+        window.history.replaceState(null, "", "/");
+      }
+    }
     updateJoinBtnText();
     renderRecentRooms();
 
@@ -1968,8 +2175,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v19 · TURN"
-        : "Sẵn sàng · v19 · STUN";
+        ? "Sẵn sàng · v20 · TURN"
+        : "Sẵn sàng · v20 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";

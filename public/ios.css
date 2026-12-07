@@ -697,6 +697,140 @@ button {
   transform: translateX(20px);
 }
 
+/* Segmented sleep timer inside Audio sheet */
+.segmented-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.seg-btn {
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.seg-btn.is-active {
+  background: var(--green);
+  color: #ffffff;
+}
+
+/* Top-right quick chat trigger & unread dot */
+.chat-trigger-btn {
+  position: relative;
+}
+
+.unread-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+/* Ephemeral quick chat sheet */
+.chat-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 76dvh;
+}
+
+.chat-sub-note {
+  font-size: 0.72rem;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.chat-messages {
+  flex: 1;
+  min-height: 160px;
+  max-height: 44dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 2px;
+  margin-bottom: 10px;
+}
+
+.chat-empty {
+  margin: auto;
+  font-size: 0.84rem;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.chat-msg {
+  max-width: 84%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.92rem;
+  line-height: 1.35;
+  word-break: break-word;
+  align-self: flex-start;
+}
+
+.chat-msg.is-me {
+  background: var(--green);
+  color: #ffffff;
+  align-self: flex-end;
+}
+
+.chat-msg-meta {
+  font-size: 0.7rem;
+  color: var(--text-2);
+  margin-bottom: 2px;
+}
+
+.chat-msg.is-me .chat-msg-meta {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.chat-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 20px;
+  border: 0.5px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 16px;
+  outline: none;
+}
+
+.chat-input::placeholder {
+  color: var(--text-3);
+}
+
+.chat-send-btn {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--green);
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.chat-send-btn:active {
+  opacity: 0.85;
+}
+
 /* ==================== AUTHENTIC iOS ALERT DIALOG ==================== */
 .modal-backdrop {
   position: fixed;
