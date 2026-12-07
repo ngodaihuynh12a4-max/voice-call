@@ -3,7 +3,7 @@
   "short_name": "VoiceLite",
   "description": "Gọi thoại 1-1 và nhóm nhỏ siêu nhẹ, không camera, tối ưu pin cho iOS & Android",
   "start_url": "/",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#000000",
   "theme_color": "#000000",
   "orientation": "portrait"

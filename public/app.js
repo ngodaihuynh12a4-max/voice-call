@@ -2657,8 +2657,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v26 · TURN"
-        : "Sẵn sàng · v26 · STUN";
+        ? "Sẵn sàng · v27 · TURN"
+        : "Sẵn sàng · v27 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
