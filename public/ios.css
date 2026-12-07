@@ -76,27 +76,18 @@ body.is-chat-ai .mask-trigger {
   left: 6px;
 }
 
-.mode-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 13px;
-  background: var(--surface);
+.chat-trigger-btn {
+  position: relative;
 }
 
-.mode-tab {
-  height: 36px;
-  border-radius: 10px;
-  font-size: 0.9rem;
-  font-weight: 500;
-  color: var(--text-2);
-}
-
-.mode-tab.is-active {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
+.unread-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
 }
 
 /* System notice */

@@ -7,10 +7,6 @@
   const systemBanner = $("system-banner");
   const lobbyView = $("lobby-view");
   const callView = $("call-view");
-  const lobbyTitle = $("lobby-title");
-  const lobbySub = $("lobby-sub");
-  const modeVoiceBtn = $("mode-voice-btn");
-  const modeChatBtn = $("mode-chat-btn");
   const nameInput = $("name-input");
   const roomInput = $("room-input");
   const randomRoomBtn = $("random-room-btn");
@@ -67,18 +63,15 @@
   const toggleNs = $("toggle-ns");
   const toggleHpf = $("toggle-hpf");
   const leaveBtn = $("leave-btn");
+  const openChatBtn = $("open-chat-btn");
+  const chatUnreadDot = $("chat-unread-dot");
   const chatView = $("chat-view");
   const chatHeaderNormal = $("chat-header-normal");
   const chatHeaderAi = $("chat-header-ai");
-  const chatShareBtn = $("chat-share-btn");
-  const chatStatusDot = $("chat-status-dot");
-  const chatRoomDisplay = $("chat-room-display");
-  const chatPeerCount = $("chat-peer-count");
+  const chatBackBtn = $("chat-back-btn");
   const chatMaskBtn = $("chat-mask-btn");
-  const chatLeaveBtn = $("chat-leave-btn");
   const geminiPanicBtn = $("gemini-panic-btn");
-  const geminiOnlineDot = $("gemini-online-dot");
-  const geminiNewBtn = $("gemini-new-btn");
+  const geminiBackBtn = $("gemini-back-btn");
   const chatStreamEl = $("chat-stream");
   const chatComposer = $("chat-composer");
   const chatInput = $("chat-input");
@@ -146,12 +139,9 @@
     windFilter: true,
   };
 
-  // Standalone Chat + AI Mask state
-  let lobbyMode = "voice"; // "voice" | "chat"
-  let inChat = false;
+  // In-call Chat + Gemini AI Mask state
+  let chatOpen = false;
   let chatMaskOn = false;
-  let chatRoomId = "";
-  let chatSignaling = null;
   let chatHistory = []; // { id, isMe, senderName, realText, fakeText, timeStr, revealed, hideTimer }
   let chatSeq = 0;
 
@@ -273,26 +263,15 @@
     return clean.slice(0, 2).toUpperCase();
   }
 
-  function parseInitialRoute() {
-    const p = window.location.pathname;
-    const chatMatch = p.match(/^\/chat(?:\/([^/?#]+))?$/i);
-    if (chatMatch) {
-      return { mode: "chat", room: chatMatch[1] ? sanitizeRoom(decodeURIComponent(chatMatch[1])) : "" };
-    }
-    const callMatch = p.match(/^\/r\/([^/?#]+)/i);
-    if (callMatch) {
-      return { mode: "voice", room: sanitizeRoom(decodeURIComponent(callMatch[1])) };
-    }
+  function parseInitialRoom() {
+    const pathMatch = window.location.pathname.match(/^\/r\/([^/?#]+)/i);
+    if (pathMatch) return sanitizeRoom(decodeURIComponent(pathMatch[1]));
     const params = new URLSearchParams(window.location.search);
-    return { mode: params.get("mode") === "chat" ? "chat" : "voice", room: sanitizeRoom(params.get("room") || "") };
+    return sanitizeRoom(params.get("room") || "");
   }
 
   function buildShareUrl() {
     return `${window.location.origin}/r/${encodeURIComponent(roomId)}`;
-  }
-
-  function buildChatShareUrl() {
-    return `${window.location.origin}/chat/${encodeURIComponent(chatRoomId)}`;
   }
 
   function formatDuration(sec) {
@@ -1721,6 +1700,17 @@
       onSignal(fromId, payload) {
         handleIncomingSignal(fromId, payload);
       },
+      onChat(fromId, senderName, text) {
+        const peer = peers.get(fromId);
+        const displayName = (peer && peer.name) || senderName || "Người kia";
+        addChatMessage(displayName, text, false);
+        if (!chatOpen) {
+          if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
+          if (!maskActive) {
+            showToast(`Tin nhắn mới từ ${displayName}`);
+          }
+        }
+      },
       onReconnecting() {
         if (!inCall) return;
         callStatusDot.className = "chip-dot";
@@ -1758,6 +1748,7 @@
     removeAllPeers();
     await stopLocalMic();
     stopCallTimer();
+    resetInCallChat();
 
     if (window.location.pathname !== "/") {
       window.history.replaceState(null, "", "/");
@@ -1804,55 +1795,21 @@
     updateJoinBtnText();
   });
 
-  function setLobbyMode(mode) {
-    lobbyMode = mode === "chat" ? "chat" : "voice";
-    if (modeVoiceBtn) {
-      modeVoiceBtn.classList.toggle("is-active", lobbyMode === "voice");
-      modeVoiceBtn.setAttribute("aria-selected", String(lobbyMode === "voice"));
-    }
-    if (modeChatBtn) {
-      modeChatBtn.classList.toggle("is-active", lobbyMode === "chat");
-      modeChatBtn.setAttribute("aria-selected", String(lobbyMode === "chat"));
-    }
-    if (lobbyTitle) lobbyTitle.textContent = lobbyMode === "chat" ? "Nhắn tin" : "Gọi thoại";
-    if (lobbySub) {
-      lobbySub.textContent =
-        lobbyMode === "chat"
-          ? "Nhắn riêng tư · Hỗ trợ bật Mask AI kiểu Gemini"
-          : "Nhập mã phòng hoặc tạo mới để gọi ngay";
-    }
-    updateJoinBtnText();
-  }
-
   function updateJoinBtnText() {
-    const hasCode = Boolean(sanitizeRoom(roomInput.value));
-    if (lobbyMode === "chat") {
-      joinBtn.textContent = hasCode ? "Vào phòng chat" : "Tạo phòng chat";
-    } else {
-      joinBtn.textContent = hasCode ? "Vào phòng" : "Tạo phòng & Gọi";
-    }
+    joinBtn.textContent = sanitizeRoom(roomInput.value)
+      ? "Vào phòng"
+      : "Tạo phòng & Gọi";
   }
-
-  function handleLobbyEnter() {
-    if (lobbyMode === "chat") {
-      joinChatRoom();
-    } else {
-      joinRoom();
-    }
-  }
-
-  if (modeVoiceBtn) modeVoiceBtn.addEventListener("click", () => setLobbyMode("voice"));
-  if (modeChatBtn) modeChatBtn.addEventListener("click", () => setLobbyMode("chat"));
 
   roomInput.addEventListener("input", updateJoinBtnText);
   roomInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") handleLobbyEnter();
+    if (e.key === "Enter") joinRoom();
   });
   nameInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") handleLobbyEnter();
+    if (e.key === "Enter") joinRoom();
   });
 
-  joinBtn.addEventListener("click", handleLobbyEnter);
+  joinBtn.addEventListener("click", joinRoom);
   shareBtn.addEventListener("click", shareRoomLink);
   waitingCopyBtn.addEventListener("click", shareRoomLink);
   leaveBtn.addEventListener("click", leaveRoom);
@@ -1972,7 +1929,7 @@
     });
   }
 
-  // ==================== STANDALONE CHAT + GEMINI AI MASK ====================
+  // ==================== IN-CALL CHAT + GEMINI AI MASK ====================
   let lastFakeAiIdx = -1;
   let lastFakeUserIdx = -1;
 
@@ -1986,114 +1943,6 @@
     if (isMe) lastFakeUserIdx = idx;
     else lastFakeAiIdx = idx;
     return pool[idx];
-  }
-
-  function createSupabaseChatSignaling(handlers) {
-    let client = null;
-    let channel = null;
-    let closedByUser = false;
-    let isSubscribed = false;
-    let reconnectTimer = null;
-    let localPeerId = "";
-
-    function syncChatPresence() {
-      if (!channel) return;
-      const state = channel.presenceState();
-      const uniqueDevices = new Set([localDeviceId]);
-      let peerCount = 0;
-      for (const [key, presences] of Object.entries(state)) {
-        if (key === localPeerId || !Array.isArray(presences) || presences.length === 0) continue;
-        const latest = presences[presences.length - 1];
-        const dev = latest.deviceId || key;
-        if (uniqueDevices.has(dev)) continue;
-        uniqueDevices.add(dev);
-        peerCount++;
-      }
-      handlers.onPresenceCount(peerCount + 1);
-    }
-
-    async function subscribeChat(room, name) {
-      try {
-        const sb = await loadSupabaseLibrary();
-        if (closedByUser) return;
-        if (!client) {
-          client = sb.createClient(appConfig.supabaseUrl, appConfig.supabaseAnonKey, {
-            realtime: { params: { eventsPerSecond: 20 } },
-          });
-        }
-        isSubscribed = false;
-        if (channel) {
-          try { await client.removeChannel(channel); } catch (_) {}
-          channel = null;
-        }
-        channel = client.channel(`chat-room:${room}`, {
-          config: {
-            broadcast: { self: false },
-            presence: { key: localPeerId },
-          },
-        });
-        channel
-          .on("presence", { event: "sync" }, syncChatPresence)
-          .on("broadcast", { event: "chat" }, ({ payload }) => {
-            if (!payload || !payload.from || payload.from === localPeerId || !payload.text) return;
-            handlers.onMessage(payload.name || "Người kia", String(payload.text));
-          });
-
-        channel.subscribe(async (status) => {
-          if (closedByUser) return;
-          if (status === "SUBSCRIBED") {
-            isSubscribed = true;
-            await channel.track({
-              id: localPeerId,
-              deviceId: localDeviceId,
-              name,
-              joinedAt: Date.now(),
-            });
-            handlers.onConnected();
-            syncChatPresence();
-          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-            isSubscribed = false;
-            handlers.onReconnecting();
-            clearTimeout(reconnectTimer);
-            reconnectTimer = setTimeout(() => {
-              if (!closedByUser) subscribeChat(room, name);
-            }, 2500);
-          }
-        });
-      } catch (err) {
-        handlers.onError(err.message || "Không kết nối được phòng chat.");
-      }
-    }
-
-    return {
-      connect(room, name) {
-        closedByUser = false;
-        isSubscribed = false;
-        localPeerId = getStableTabPeerId();
-        subscribeChat(room, name);
-      },
-      sendChat(text, senderName) {
-        if (!channel || !isSubscribed) return false;
-        channel.send({
-          type: "broadcast",
-          event: "chat",
-          payload: { from: localPeerId, name: senderName || "Khách", text },
-        });
-        return true;
-      },
-      disconnect() {
-        closedByUser = true;
-        isSubscribed = false;
-        clearTimeout(reconnectTimer);
-        if (channel && client) {
-          try {
-            channel.untrack();
-            client.removeChannel(channel);
-          } catch (_) {}
-        }
-        channel = null;
-      },
-    };
   }
 
   function clearAllChatTimers() {
@@ -2235,138 +2084,66 @@
     chatMaskOn = Boolean(on);
     clearAllChatTimers();
     if (chatView) chatView.classList.toggle("is-ai-mask", chatMaskOn);
-    document.body.classList.toggle("is-chat-ai", inChat && chatMaskOn);
+    document.body.classList.toggle("is-chat-ai", chatOpen && chatMaskOn);
     if (chatHeaderNormal) chatHeaderNormal.classList.toggle("hidden", chatMaskOn);
     if (chatHeaderAi) chatHeaderAi.classList.toggle("hidden", !chatMaskOn);
     if (chatMaskBtn) chatMaskBtn.setAttribute("aria-pressed", String(chatMaskOn));
-    if (maskToggleBtn) maskToggleBtn.setAttribute("aria-pressed", String(chatMaskOn));
+    if (maskToggleBtn && chatOpen) maskToggleBtn.setAttribute("aria-pressed", String(chatMaskOn));
     if (chatInput) chatInput.placeholder = chatMaskOn ? "Hỏi Gemini..." : "Nhắn tin...";
-    if (inChat) {
-      document.title = chatMaskOn ? "Gemini" : "Nhắn tin";
+    if (chatOpen) {
+      document.title = chatMaskOn ? "Gemini" : "Gọi thoại";
     }
     renderChatStream(true);
   }
 
-  async function shareChatLink() {
-    const url = buildChatShareUrl();
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `Phòng chat ${chatRoomId}`,
-          text: `Bấm link để vào phòng chat ${chatRoomId}:`,
-          url,
-        });
-        return;
-      } catch (_) {}
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast("Đã sao chép link phòng chat!");
-    } catch (_) {
-      window.prompt("Sao chép link phòng chat:", url);
-    }
-  }
-
-  function joinChatRoom() {
-    if (inChat || inCall) return;
-    if (appConfig.mode !== "supabase") {
-      showToast("Chế độ nhắn tin cần kết nối Supabase Realtime.");
-      return;
-    }
-
-    let code = sanitizeRoom(roomInput.value);
-    if (!code) {
-      code = generateRoomCode();
-      roomInput.value = code;
-    }
-
-    const enteredName = nameInput.value.trim() || "Khách";
-    localStorage.setItem("voicelite_name", enteredName);
-    saveRecentRoom(code);
-
-    chatRoomId = code;
-    myName = enteredName;
-    inChat = true;
-    clearAllChatTimers();
-    chatHistory = [];
-
-    const targetPath = `/chat/${encodeURIComponent(chatRoomId)}`;
-    if (window.location.pathname !== targetPath) {
-      window.history.replaceState(null, "", targetPath);
-    }
-
-    lobbyView.classList.add("hidden");
+  function openInCallChat() {
+    if (!inCall || !chatView) return;
+    chatOpen = true;
     callView.classList.add("hidden");
     chatView.classList.remove("hidden");
-    if (chatRoomDisplay) chatRoomDisplay.textContent = chatRoomId;
-    if (chatPeerCount) chatPeerCount.textContent = "1";
-    if (chatStatusDot) chatStatusDot.className = "chip-dot";
-    if (geminiOnlineDot) geminiOnlineDot.className = "gemini-status-dot";
-
-    // Default to normal human chat (Mask OFF) as requested
-    setChatMask(false);
-
-    chatSignaling = createSupabaseChatSignaling({
-      onConnected() {
-        if (chatStatusDot) chatStatusDot.className = "chip-dot ok";
-        if (geminiOnlineDot) geminiOnlineDot.className = "gemini-status-dot ok";
-      },
-      onReconnecting() {
-        if (chatStatusDot) chatStatusDot.className = "chip-dot";
-        if (geminiOnlineDot) geminiOnlineDot.className = "gemini-status-dot";
-      },
-      onPresenceCount(count) {
-        if (chatPeerCount) chatPeerCount.textContent = String(count);
-      },
-      onMessage(senderName, text) {
-        addChatMessage(senderName, text, false);
-      },
-      onError(msg) {
-        showToast(msg);
-        leaveChatRoom();
-      },
-    });
-    chatSignaling.connect(chatRoomId, myName);
+    if (chatUnreadDot) chatUnreadDot.classList.add("hidden");
+    setChatMask(chatMaskOn);
   }
 
-  function leaveChatRoom() {
-    inChat = false;
-    if (chatSignaling) {
-      chatSignaling.disconnect();
-      chatSignaling = null;
-    }
+  function closeInCallChat() {
+    if (!chatOpen) return;
+    chatOpen = false;
+    hideAllRevealedMessages();
+    document.body.classList.remove("is-chat-ai");
+    if (chatView) chatView.classList.add("hidden");
+    if (inCall) callView.classList.remove("hidden");
+    if (maskToggleBtn) maskToggleBtn.setAttribute("aria-pressed", String(maskActive));
+    document.title = maskActive ? "AI Acoustic Training" : "Gọi thoại";
+  }
+
+  function resetInCallChat() {
+    chatOpen = false;
+    chatMaskOn = false;
     clearAllChatTimers();
     chatHistory = [];
-    chatMaskOn = false;
     document.body.classList.remove("is-chat-ai");
     if (chatView) {
       chatView.classList.remove("is-ai-mask");
       chatView.classList.add("hidden");
     }
-    if (maskToggleBtn) maskToggleBtn.setAttribute("aria-pressed", "false");
-    document.title = "Gọi thoại";
+    if (chatUnreadDot) chatUnreadDot.classList.add("hidden");
     if (chatInput) chatInput.value = "";
-    if (window.location.pathname !== "/") {
-      window.history.replaceState(null, "", "/");
-    }
-    lobbyView.classList.remove("hidden");
-    updateJoinBtnText();
   }
 
+  if (openChatBtn) openChatBtn.addEventListener("click", openInCallChat);
+  if (chatBackBtn) chatBackBtn.addEventListener("click", closeInCallChat);
   if (chatMaskBtn) chatMaskBtn.addEventListener("click", () => setChatMask(!chatMaskOn));
-  if (chatLeaveBtn) chatLeaveBtn.addEventListener("click", leaveChatRoom);
-  if (chatShareBtn) chatShareBtn.addEventListener("click", shareChatLink);
   if (geminiPanicBtn) geminiPanicBtn.addEventListener("click", hideAllRevealedMessages);
-  if (geminiNewBtn) geminiNewBtn.addEventListener("click", leaveChatRoom);
+  if (geminiBackBtn) geminiBackBtn.addEventListener("click", closeInCallChat);
 
   if (chatComposer) {
     chatComposer.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (!inChat || !chatInput) return;
+      if (!inCall || !chatInput) return;
       const text = chatInput.value.trim().slice(0, 500);
       if (!text) return;
-      if (chatSignaling) {
-        const ok = chatSignaling.sendChat(text, myName);
+      if (signaling && typeof signaling.sendChat === "function") {
+        const ok = signaling.sendChat(text, myName);
         if (!ok) {
           if (!chatMaskOn) showToast("Đang kết nối lại, thử gửi sau vài giây");
           return;
@@ -2431,7 +2208,7 @@
   if (maskToggleBtn) {
     maskToggleBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (inChat) {
+      if (chatOpen) {
         setChatMask(!chatMaskOn);
       } else {
         setPrivacyMask(!maskActive);
@@ -2445,7 +2222,6 @@
   // Clean disconnect on mobile tab close (pagehide works reliably on iOS Safari)
   window.addEventListener("pagehide", () => {
     if (signaling) signaling.disconnect();
-    if (chatSignaling) chatSignaling.disconnect();
     removeAllPeers();
   });
 
@@ -2490,7 +2266,7 @@
       btn.addEventListener("click", () => {
         roomInput.value = code;
         updateJoinBtnText();
-        handleLobbyEnter();
+        joinRoom();
       });
       recentRoomsList.appendChild(btn);
     }
@@ -2516,11 +2292,9 @@
       if (toggleHpf) toggleHpf.checked = audioPrefs.windFilter;
     } catch (_) {}
 
-    const initial = parseInitialRoute();
-    if (initial.room) {
-      roomInput.value = initial.room;
-    }
-    setLobbyMode(initial.mode);
+    const initialRoom = parseInitialRoom();
+    if (initialRoom) roomInput.value = initialRoom;
+    updateJoinBtnText();
     renderRecentRooms();
 
     if (isIOS) {
@@ -2549,8 +2323,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v21 · TURN"
-        : "Sẵn sàng · v21 · STUN";
+        ? "Sẵn sàng · v22 · TURN"
+        : "Sẵn sàng · v22 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
