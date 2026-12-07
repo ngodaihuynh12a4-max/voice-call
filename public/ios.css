@@ -961,18 +961,10 @@ body.is-chat-ai .mask-trigger {
   background: #8ab4f8;
 }
 
-.c-seen-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  margin-left: 6px;
-  vertical-align: middle;
-  background: rgba(255, 255, 255, 0.35);
-}
-
-.c-seen-dot.is-seen {
-  background: #8ab4f8;
+.c-seen-text {
+  margin-left: 4px;
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .chat-typing-bar {

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
   <title>Gọi thoại</title>
-  <link rel="manifest" href="/manifest.json?v=31" />
-  <link rel="stylesheet" href="/ios.css?v=31" />
+  <link rel="manifest" href="/manifest.json?v=32" />
+  <link rel="stylesheet" href="/ios.css?v=32" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt màn hình AI Training ở góc trên cùng bên trái -->
@@ -223,7 +223,7 @@
       <!-- Header chế độ AI Mask (chuẩn giao diện Gemini nền đen #000000) -->
       <header id="chat-header-ai" class="gemini-top hidden">
         <div class="gemini-top-left">
-          <button id="gemini-menu-btn" type="button" class="gemini-icon-btn" title="Ẩn nhanh mọi tin nhắn" aria-label="Menu">
+          <button id="gemini-menu-btn" type="button" class="gemini-icon-btn" title="Tùy chỉnh Mask AI" aria-label="Tùy chỉnh Mask AI">
             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
               <line x1="4" y1="9" x2="20" y2="9"/>
               <line x1="4" y1="15" x2="20" y2="15"/>
@@ -340,6 +340,32 @@
       </div>
     </section>
 
+    <!-- Bảng tùy chỉnh chế độ Mask AI (mở từ nút = góc trên bên trái, mặc định tất cả TẮT) -->
+    <div id="mask-settings-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Tùy chỉnh Mask">
+      <div class="ios-sheet">
+        <div class="sheet-grabber" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2>Cài đặt giao diện</h2>
+          <button id="close-mask-settings-btn" type="button" class="sheet-done">Xong</button>
+        </div>
+
+        <div class="sheet-section">
+          <label class="sheet-row-inline">
+            <span>Tự úp Mask khi chuyển app / khóa máy</span>
+            <input id="opt-auto-remask" class="ios-switch" type="checkbox" />
+          </label>
+          <label class="sheet-row-inline">
+            <span>Báo đang gõ trong Mask (Đang phân tích...)</span>
+            <input id="opt-mask-typing" class="ios-switch" type="checkbox" />
+          </label>
+          <label class="sheet-row-inline">
+            <span>Chấm báo đã xem trong Mask</span>
+            <input id="opt-mask-seen" class="ios-switch" type="checkbox" />
+          </label>
+        </div>
+      </div>
+    </div>
+
     <!-- Xem ảnh phóng to toàn màn hình (chạm để đóng) -->
     <div id="img-lightbox" class="img-lightbox hidden" role="dialog" aria-modal="true" aria-label="Xem ảnh">
       <img id="img-lightbox-img" class="img-lightbox-img" src="" alt="Ảnh phóng to" />
@@ -349,7 +375,7 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/mask-data.js?v=31"></script>
-  <script src="/app.js?v=31"></script>
+  <script src="/mask-data.js?v=32"></script>
+  <script src="/app.js?v=32"></script>
 </body>
 </html>
