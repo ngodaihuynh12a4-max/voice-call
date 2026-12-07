@@ -1038,14 +1038,14 @@ body.is-chat-ai .mask-trigger {
   color: #e3e3e3;
 }
 
-/* Compact floating camera preview popup above + button */
+/* Compact floating 9:16 camera preview popup above + button */
 .cam-popup {
   position: absolute;
   left: 4px;
   bottom: 68px;
-  width: 156px;
-  height: 204px;
-  border-radius: 16px;
+  width: 126px;
+  height: 224px;
+  border-radius: 14px;
   overflow: hidden;
   background: #0d0e0f;
   border: 1px solid #333537;
@@ -1100,12 +1100,12 @@ body.is-chat-ai .mask-trigger {
 .chat-img-thumb {
   display: block;
   max-width: 210px;
-  max-height: 260px;
+  max-height: 340px;
   width: auto;
   height: auto;
   border-radius: 12px;
   margin-top: 4px;
-  object-fit: cover;
+  object-fit: contain;
   cursor: pointer;
 }
 

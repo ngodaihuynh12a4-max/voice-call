@@ -2336,12 +2336,14 @@
     camBusy = true;
     try {
       let stream = null;
+      const isPortraitScreen = window.innerHeight > window.innerWidth;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: camFacing },
-            width: { ideal: 1440 },
-            height: { ideal: 1920 },
+            width: { ideal: isPortraitScreen ? 1080 : 1920 },
+            height: { ideal: isPortraitScreen ? 1920 : 1080 },
+            aspectRatio: { ideal: isPortraitScreen ? 9 / 16 : 16 / 9 },
           },
           audio: false, // Never touch active call microphone!
         });
@@ -2377,10 +2379,27 @@
     const vh = camPreviewVideo.videoHeight;
     if (!vw || !vh) return;
 
-    const maxEdge = 1440;
-    const scale = Math.min(1, maxEdge / Math.max(vw, vh));
-    const cw = Math.max(1, Math.round(vw * scale));
-    const ch = Math.max(1, Math.round(vh * scale));
+    // Match standard phone 9:16 portrait (or 16:9 landscape on desktop/landscape)
+    const wantPortrait = window.innerHeight > window.innerWidth || vh > vw;
+    const targetRatio = wantPortrait ? 9 / 16 : 16 / 9;
+    const srcRatio = vw / vh;
+
+    let sx = 0;
+    let sy = 0;
+    let sw = vw;
+    let sh = vh;
+    if (srcRatio > targetRatio) {
+      sw = Math.round(vh * targetRatio);
+      sx = Math.round((vw - sw) / 2);
+    } else if (srcRatio < targetRatio) {
+      sh = Math.round(vw / targetRatio);
+      sy = Math.round((vh - sh) / 2);
+    }
+
+    const maxEdge = 1600;
+    const scale = Math.min(1, maxEdge / Math.max(sw, sh));
+    const cw = Math.max(1, Math.round(sw * scale));
+    const ch = Math.max(1, Math.round(sh * scale));
 
     const canvas = document.createElement("canvas");
     canvas.width = cw;
@@ -2390,7 +2409,7 @@
       closeCamPopup();
       return;
     }
-    ctx.drawImage(camPreviewVideo, 0, 0, cw, ch);
+    ctx.drawImage(camPreviewVideo, sx, sy, sw, sh, 0, 0, cw, ch);
     let dataUrl = canvas.toDataURL("image/jpeg", 0.88);
     if (dataUrl.length > 760000) {
       dataUrl = canvas.toDataURL("image/jpeg", 0.78);
@@ -2702,8 +2721,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v28 · TURN"
-        : "Sẵn sàng · v28 · STUN";
+        ? "Sẵn sàng · v29 · TURN"
+        : "Sẵn sàng · v29 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
