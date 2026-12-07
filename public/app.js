@@ -159,6 +159,34 @@
     return Math.random().toString(36).slice(2, 14);
   }
 
+  function getStableDeviceId() {
+    try {
+      let id = localStorage.getItem("voicelite_device_id");
+      if (!id) {
+        id = generatePeerId();
+        localStorage.setItem("voicelite_device_id", id);
+      }
+      return id;
+    } catch (_) {
+      return generatePeerId();
+    }
+  }
+
+  function getStableTabPeerId() {
+    try {
+      let id = sessionStorage.getItem("voicelite_tab_peer_id");
+      if (!id) {
+        id = generatePeerId();
+        sessionStorage.setItem("voicelite_tab_peer_id", id);
+      }
+      return id;
+    } catch (_) {
+      return generatePeerId();
+    }
+  }
+
+  const localDeviceId = getStableDeviceId();
+
   function initialsOf(name) {
     const clean = (name || "K").trim();
     const parts = clean.split(/\s+/).filter(Boolean);
@@ -712,6 +740,12 @@
         muted: userMuted || !hasMic,
         subText: userMuted ? "Đã tắt mic" : "",
       });
+      const peerSub = (peer) => {
+        if (peer.connState === "connected") return peer.muted ? "Đã tắt mic" : "";
+        if (peer.natBlocked) return "Bị chặn P2P (thiếu TURN)";
+        if (peer.pc && !peer.pc.currentRemoteDescription) return "Đang bắt tay...";
+        return "Đang nối ICE...";
+      };
       for (const peer of peers.values()) {
         items.push({
           hero: false,
@@ -719,12 +753,7 @@
           initials: initialsOf(peer.name),
           speaking: peer.speaking && !peer.muted,
           muted: peer.muted,
-          subText:
-            peer.connState === "connected"
-              ? peer.muted
-                ? "Đã tắt mic"
-                : ""
-              : "Đang kết nối...",
+          subText: peerSub(peer),
         });
       }
     }
@@ -1284,21 +1313,43 @@
     function syncPresence() {
       if (!channel) return;
       const state = channel.presenceState();
-      const currentIds = new Set();
-      const peerList = [];
+      const rawPeers = [];
 
       for (const [key, presences] of Object.entries(state)) {
         if (key === localPeerId || !Array.isArray(presences) || presences.length === 0) {
           continue;
         }
         const latest = presences[presences.length - 1];
-        currentIds.add(key);
-        peerList.push({
+        if (latest.deviceId && latest.deviceId === localDeviceId) {
+          continue;
+        }
+        rawPeers.push({
           id: key,
+          deviceId: latest.deviceId || "",
           name: latest.name || "Khách",
           muted: Boolean(latest.muted),
+          joinedAt: Number(latest.joinedAt) || 0,
         });
       }
+
+      // Deduplicate ghost sessions from the same device (keep newest joinedAt)
+      const byDevice = new Map();
+      const peerList = [];
+      for (const p of rawPeers) {
+        if (!p.deviceId) {
+          peerList.push(p);
+          continue;
+        }
+        const prev = byDevice.get(p.deviceId);
+        if (!prev || p.joinedAt >= prev.joinedAt) {
+          byDevice.set(p.deviceId, p);
+        }
+      }
+      for (const p of byDevice.values()) {
+        peerList.push(p);
+      }
+
+      const currentIds = new Set(peerList.map((p) => p.id));
 
       if (!hasJoinedOnce) {
         if (peerList.length >= appConfig.maxPeers) {
@@ -1369,6 +1420,7 @@
             isSubscribed = true;
             await channel.track({
               id: localPeerId,
+              deviceId: localDeviceId,
               name,
               muted: currentMuted,
               joinedAt: Date.now(),
@@ -1560,7 +1612,7 @@
       },
     };
 
-      myPeerId = appConfig.mode === "supabase" ? generatePeerId() : "";
+      myPeerId = appConfig.mode === "supabase" ? getStableTabPeerId() : "";
       signaling =
         appConfig.mode === "supabase"
           ? createSupabaseSignaling(handlers)
@@ -1852,7 +1904,9 @@
 
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
-      backendBadge.textContent = "Đã sẵn sàng";
+      backendBadge.textContent = appConfig.hasTurn
+        ? "Sẵn sàng · v18 · TURN"
+        : "Sẵn sàng · v18 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";

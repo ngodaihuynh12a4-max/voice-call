@@ -37,6 +37,45 @@ module.exports = async function handler(_req, res) {
     }
   }
 
+  // Optional: Cloudflare Realtime TURN (1,000 GB/month free)
+  const cfTurnId = (process.env.CF_TURN_TOKEN_ID || "").trim();
+  const cfTurnToken = (process.env.CF_TURN_API_TOKEN || "").trim();
+  if (cfTurnId && cfTurnToken && !hasTurn && typeof fetch === "function") {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      const r = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(cfTurnId)}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${cfTurnToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl: 86400 }),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (r.ok) {
+        const data = await r.json();
+        const cfServers = Array.isArray(data && data.iceServers)
+          ? data.iceServers
+          : data && data.iceServers
+          ? [data.iceServers]
+          : [];
+        for (const srv of cfServers) {
+          if (srv && srv.urls) {
+            iceServers.push(srv);
+            hasTurn = true;
+          }
+        }
+      }
+    } catch (_) {
+      // Fall back to other TURN or STUN
+    }
+  }
+
   // Optional: Metered.ca / external dynamic TURN credential URL (returns JSON array of RTCIceServer)
   const meteredUrl = (process.env.METERED_TURN_URL || "").trim();
   if (meteredUrl && !hasTurn && typeof fetch === "function") {
