@@ -250,6 +250,7 @@ button {
 }
 
 .room-chip .chip-dot.ok { background: var(--green); }
+.room-chip .chip-dot.warn { background: #FF9F0A; }
 .room-chip .chip-dot.err { background: var(--red); }
 
 .top-right {

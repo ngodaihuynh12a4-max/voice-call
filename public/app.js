@@ -69,14 +69,11 @@
   let appConfig = {
     mode: "ws",
     iceServers: [
-      {
-        urls: [
-          "stun:stun.l.google.com:19302",
-          "stun:stun1.l.google.com:19302",
-          "stun:stun.cloudflare.com:3478",
-        ],
-      },
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
     ],
+    hasTurn: false,
     maxPeers: 6,
   };
 
@@ -263,7 +260,7 @@
     }
 
     if (fmtpIdx !== -1) {
-      updated.splice(fmtpIdx + 1, 0, "a=ptime:20", "a=maxptime:20");
+      updated.splice(fmtpIdx + 1, 0, "a=ptime:20");
     }
 
     return updated.join("\r\n");
@@ -648,13 +645,23 @@
     }
 
     let connectedCount = 0;
+    let anyNatBlocked = false;
+    let anyWaitingSdp = false;
     for (const p of peers.values()) {
       if (p.connState === "connected") connectedCount++;
+      if (p.natBlocked) anyNatBlocked = true;
+      if (p.pc && !p.pc.currentRemoteDescription) anyWaitingSdp = true;
     }
 
     if (connectedCount > 0) {
       callStatusDot.className = "chip-dot ok";
       callStatusText.textContent = count === 1 ? "Đã kết nối" : `Đã kết nối · ${count + 1} người`;
+    } else if (anyNatBlocked) {
+      callStatusDot.className = "chip-dot warn";
+      callStatusText.textContent = "Mạng chặn P2P (cần thêm TURN)";
+    } else if (anyWaitingSdp) {
+      callStatusDot.className = "chip-dot";
+      callStatusText.textContent = "Đang bắt tay kết nối...";
     } else {
       callStatusDot.className = "chip-dot";
       callStatusText.textContent = "Đang kết nối âm thanh...";
@@ -803,6 +810,11 @@
       pendingCandidates: [],
       iceRestartTimer: null,
       iceRetryTimer: null,
+      handshakeTimer: null,
+      handshakeFallbackTimer: null,
+      natHintTimer: null,
+      natBlocked: false,
+      createdAt: Date.now(),
       lastIceRestartAt: 0,
       connState: "connecting",
       speaking: false,
@@ -878,11 +890,22 @@
       sendOffer(entryRef, true);
     };
 
+    const clearConnectWatchdogs = () => {
+      clearTimeout(entry.handshakeTimer);
+      entry.handshakeTimer = null;
+      clearTimeout(entry.handshakeFallbackTimer);
+      entry.handshakeFallbackTimer = null;
+      clearTimeout(entry.natHintTimer);
+      entry.natHintTimer = null;
+    };
+
     const handleConnChange = () => {
       const st = pc.connectionState || pc.iceConnectionState;
       const ice = pc.iceConnectionState;
-      if (st === "connected" || st === "completed" || ice === "completed") {
+      if (st === "connected" || st === "completed" || ice === "connected" || ice === "completed") {
         entry.connState = "connected";
+        entry.natBlocked = false;
+        clearConnectWatchdogs();
         clearTimeout(entry.iceRestartTimer);
         entry.iceRestartTimer = null;
         clearTimeout(entry.iceRetryTimer);
@@ -929,6 +952,38 @@
 
     pc.onconnectionstatechange = handleConnChange;
     pc.oniceconnectionstatechange = handleConnChange;
+
+    // One-shot handshake watchdogs (cleared as soon as connected -> 0 battery overhead)
+    entry.handshakeTimer = setTimeout(() => {
+      entry.handshakeTimer = null;
+      if (!inCall || !peers.has(peerId) || entry.connState === "connected") return;
+      if (!pc.currentRemoteDescription && !entry.polite) {
+        sendOffer(entry, false);
+      }
+    }, 3000);
+
+    entry.handshakeFallbackTimer = setTimeout(() => {
+      entry.handshakeFallbackTimer = null;
+      if (!inCall || !peers.has(peerId) || entry.connState === "connected") return;
+      if (!pc.currentRemoteDescription) {
+        sendOffer(entry, false);
+      }
+    }, 6500);
+
+    entry.natHintTimer = setTimeout(() => {
+      entry.natHintTimer = null;
+      if (!inCall || !peers.has(peerId) || entry.connState === "connected") return;
+      if (pc.currentRemoteDescription) {
+        triggerIceRestart(entry);
+        if (!appConfig.hasTurn) {
+          entry.natBlocked = true;
+          updateCallStatusUI();
+          renderPeers();
+        }
+      } else {
+        sendOffer(entry, false);
+      }
+    }, 12000);
 
     updateCallStatusUI();
     renderPeers();
@@ -990,8 +1045,12 @@
         }
 
         entry.isSettingRemoteAnswerPending = desc.type === "answer";
-        await pc.setRemoteDescription(new RTCSessionDescription(desc));
-        entry.isSettingRemoteAnswerPending = false;
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(desc));
+        } finally {
+          entry.isSettingRemoteAnswerPending = false;
+        }
+        updateCallStatusUI();
 
         // Flush queued ICE candidates
         while (entry.pendingCandidates.length > 0) {
@@ -1030,6 +1089,9 @@
     if (!entry) return;
     clearTimeout(entry.iceRestartTimer);
     clearTimeout(entry.iceRetryTimer);
+    clearTimeout(entry.handshakeTimer);
+    clearTimeout(entry.handshakeFallbackTimer);
+    clearTimeout(entry.natHintTimer);
     try {
       entry.pc.onicecandidate = null;
       entry.pc.ontrack = null;
@@ -1199,10 +1261,25 @@
     let channel = null;
     let closedByUser = false;
     let hasJoinedOnce = false;
+    let isSubscribed = false;
+    let pendingSignals = [];
     let knownPeerIds = new Set();
     let localPeerId = "";
     let currentMuted = false;
     let reconnectTimer = null;
+
+    function flushPendingSignals() {
+      if (!channel || !isSubscribed || pendingSignals.length === 0) return;
+      const queued = pendingSignals;
+      pendingSignals = [];
+      for (const msg of queued) {
+        channel.send({
+          type: "broadcast",
+          event: "signal",
+          payload: { from: localPeerId, to: msg.to, payload: msg.payload },
+        });
+      }
+    }
 
     function syncPresence() {
       if (!channel) return;
@@ -1256,10 +1333,11 @@
 
         if (!client) {
           client = sb.createClient(appConfig.supabaseUrl, appConfig.supabaseAnonKey, {
-            realtime: { params: { eventsPerSecond: 20 } },
+            realtime: { params: { eventsPerSecond: 40 } },
           });
         }
 
+        isSubscribed = false;
         if (channel) {
           try {
             await client.removeChannel(channel);
@@ -1288,12 +1366,14 @@
         channel.subscribe(async (status) => {
           if (closedByUser) return;
           if (status === "SUBSCRIBED") {
+            isSubscribed = true;
             await channel.track({
               id: localPeerId,
               name,
               muted: currentMuted,
               joinedAt: Date.now(),
             });
+            flushPendingSignals();
             if (hasJoinedOnce && typeof handlers.onReconnected === "function") {
               handlers.onReconnected();
             }
@@ -1302,6 +1382,7 @@
               if (!closedByUser && !hasJoinedOnce) syncPresence();
             }, 350);
           } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            isSubscribed = false;
             handlers.onReconnecting();
             clearTimeout(reconnectTimer);
             reconnectTimer = setTimeout(() => {
@@ -1315,16 +1396,23 @@
     }
 
     return {
-      connect(room, name, muted) {
+      connect(room, name, muted, presetPeerId) {
         closedByUser = false;
         hasJoinedOnce = false;
+        isSubscribed = false;
+        pendingSignals = [];
         knownPeerIds = new Set();
-        localPeerId = generatePeerId();
+        localPeerId = presetPeerId || generatePeerId();
         currentMuted = Boolean(muted);
         subscribeChannel(room, name, currentMuted);
       },
       sendSignal(to, payload) {
-        if (!channel) return;
+        if (!channel || !isSubscribed) {
+          if (pendingSignals.length < 40) {
+            pendingSignals.push({ to, payload });
+          }
+          return;
+        }
         channel.send({
           type: "broadcast",
           event: "signal",
@@ -1333,7 +1421,7 @@
       },
       sendState(muted) {
         currentMuted = Boolean(muted);
-        if (!channel) return;
+        if (!channel || !isSubscribed) return;
         channel.send({
           type: "broadcast",
           event: "state",
@@ -1342,6 +1430,8 @@
       },
       disconnect() {
         closedByUser = true;
+        isSubscribed = false;
+        pendingSignals = [];
         clearTimeout(reconnectTimer);
         if (channel && client) {
           try {
@@ -1412,10 +1502,13 @@
 
     const handlers = {
       onJoined(peerId, existingPeers) {
+        if (myPeerId && myPeerId !== peerId) {
+          removeAllPeers();
+        }
         myPeerId = peerId;
-        removeAllPeers();
         for (const p of existingPeers) {
-          ensurePeer(p.id, p.name, Boolean(p.muted));
+          const entry = ensurePeer(p.id, p.name, Boolean(p.muted));
+          entry.muted = Boolean(p.muted);
         }
         updateCallStatusUI();
         renderPeers();
@@ -1459,8 +1552,7 @@
       },
       onReconnected() {
         if (!inCall) return;
-        updateCallStatusUI();
-        renderPeers();
+        recoverConnections(false);
       },
       onError(message) {
         showToast(message);
@@ -1468,12 +1560,13 @@
       },
     };
 
+      myPeerId = appConfig.mode === "supabase" ? generatePeerId() : "";
       signaling =
         appConfig.mode === "supabase"
           ? createSupabaseSignaling(handlers)
           : createWsSignaling(handlers);
 
-      signaling.connect(roomId, myName, userMuted);
+      signaling.connect(roomId, myName, userMuted, myPeerId);
     } finally {
       isJoining = false;
       joinBtn.disabled = false;
@@ -1684,6 +1777,12 @@
           peer.lastIceRestartAt = now;
           sendOffer(peer, true);
         }
+      } else if (
+        peer.connState !== "connected" &&
+        !peer.pc.currentRemoteDescription &&
+        Date.now() - (peer.createdAt || 0) >= 3500
+      ) {
+        sendOffer(peer, false);
       }
     }
     updateCallStatusUI();
