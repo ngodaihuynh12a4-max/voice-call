@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Gọi thoại</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/ios.css?v=20" />
+  <link rel="stylesheet" href="/ios.css?v=21" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt màn hình AI Training ở góc trên cùng bên trái -->
@@ -27,9 +27,14 @@
             <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
           </svg>
         </div>
-        <h1>Gọi thoại</h1>
-        <p class="lobby-sub">Nhập mã phòng hoặc tạo mới để gọi ngay</p>
+        <h1 id="lobby-title">Gọi thoại</h1>
+        <p id="lobby-sub" class="lobby-sub">Nhập mã phòng hoặc tạo mới để gọi ngay</p>
       </header>
+
+      <div id="lobby-mode-switch" class="mode-switch" role="tablist" aria-label="Chọn chế độ">
+        <button id="mode-voice-btn" type="button" class="mode-tab is-active" role="tab" aria-selected="true">Gọi thoại</button>
+        <button id="mode-chat-btn" type="button" class="mode-tab" role="tab" aria-selected="false">Nhắn tin</button>
+      </div>
 
       <div class="ios-group">
         <div class="ios-field">
@@ -77,13 +82,6 @@
             <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
             <polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>
           </svg>
-        </button>
-
-        <button id="chat-panel-btn" type="button" class="icon-pill-btn chat-trigger-btn" title="Nhắn nhanh" aria-label="Nhắn nhanh" aria-pressed="false">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
-          </svg>
-          <span id="chat-unread-dot" class="unread-dot hidden" aria-hidden="true"></span>
         </button>
       </header>
 
@@ -204,46 +202,60 @@
             <input id="toggle-hpf" class="ios-switch" type="checkbox" checked />
           </label>
         </div>
-
-        <div class="sheet-section">
-          <div class="sheet-row">
-            <div class="sheet-label-row">
-              <span>Hẹn giờ tự cúp máy</span>
-              <span id="sleep-timer-status" class="sheet-val">Tắt</span>
-            </div>
-            <div id="sleep-timer-group" class="segmented-row" role="group" aria-label="Hẹn giờ tự cúp máy">
-              <button type="button" class="seg-btn is-active" data-mins="0">Tắt</button>
-              <button type="button" class="seg-btn" data-mins="30">30p</button>
-              <button type="button" class="seg-btn" data-mins="60">1 giờ</button>
-              <button type="button" class="seg-btn" data-mins="120">2 giờ</button>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
 
-    <!-- iOS Bottom Sheet: Nhắn nhanh trong phòng (không lưu lịch sử) -->
-    <div id="chat-panel" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Nhắn nhanh">
-      <div class="ios-sheet chat-sheet">
-        <div class="sheet-grabber" aria-hidden="true"></div>
-        <div class="sheet-head">
-          <div>
-            <h2>Nhắn nhanh</h2>
-            <div class="chat-sub-note">Tự xóa khi rời phòng · Không lưu máy chủ</div>
-          </div>
-          <button id="close-chat-panel-btn" type="button" class="sheet-done">Xong</button>
-        </div>
+    <!-- Màn hình Nhắn tin độc lập (Mặc định: chat thường · Bật Mask: giao diện Gemini AI) -->
+    <section id="chat-view" class="chat-screen hidden" aria-label="Nhắn tin">
+      <!-- Header chế độ chat thường -->
+      <header id="chat-header-normal" class="chat-top">
+        <button id="chat-share-btn" type="button" class="room-chip" title="Chia sẻ liên kết phòng chat">
+          <span id="chat-status-dot" class="chip-dot"></span>
+          <span id="chat-room-display">---</span>
+          <span id="chat-peer-count" class="chat-peer-count">1</span>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </button>
 
-        <div id="chat-messages" class="chat-messages" aria-live="polite">
-          <div class="chat-empty">Chưa có tin nhắn nào</div>
+        <div class="chat-top-actions">
+          <button id="chat-mask-btn" type="button" class="chat-action-pill" aria-pressed="false" title="Bật chế độ che AI">
+            Mask AI
+          </button>
+          <button id="chat-leave-btn" type="button" class="chat-action-pill is-danger">Rời</button>
         </div>
+      </header>
 
-        <form id="chat-form" class="chat-form" autocomplete="off">
-          <input id="chat-input" class="chat-input" type="text" maxlength="300" placeholder="Nhắn nhanh..." enterkeyhint="send" />
-          <button id="chat-send-btn" type="submit" class="chat-send-btn">Gửi</button>
-        </form>
-      </div>
-    </div>
+      <!-- Header chế độ AI Mask (kiểu Gemini Dark) -->
+      <header id="chat-header-ai" class="gemini-top hidden">
+        <button id="gemini-panic-btn" type="button" class="gemini-brand" title="Chạm để ẩn nhanh mọi tin nhắn">
+          <span class="gemini-brand-name">Gemini</span>
+          <span class="gemini-model-pill">2.5 Flash</span>
+        </button>
+
+        <div class="gemini-top-right">
+          <span id="gemini-online-dot" class="gemini-status-dot" aria-hidden="true"></span>
+          <button id="gemini-new-btn" type="button" class="gemini-icon-btn" title="Đóng phiên chat" aria-label="Đóng phiên chat">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="chat-stream" class="chat-stream" aria-live="polite"></div>
+
+      <form id="chat-composer" class="chat-composer" autocomplete="off">
+        <input id="chat-input" class="chat-composer-input" type="text" maxlength="500" placeholder="Nhắn tin..." enterkeyhint="send" />
+        <button id="chat-send-btn" type="submit" class="chat-composer-send" aria-label="Gửi">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="22" y1="2" x2="11" y2="13"/>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+        </button>
+      </form>
+    </section>
 
     <!-- iOS Alert Dialog xác nhận Bật loa -->
     <div id="speaker-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="speaker-modal-title">
@@ -280,6 +292,6 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/app.js?v=20"></script>
+  <script src="/app.js?v=21"></script>
 </body>
 </html>

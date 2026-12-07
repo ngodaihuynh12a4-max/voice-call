@@ -4,6 +4,14 @@
     {
       "source": "/r/:room",
       "destination": "/index.html"
+    },
+    {
+      "source": "/chat",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/chat/:room",
+      "destination": "/index.html"
     }
   ],
   "headers": [
