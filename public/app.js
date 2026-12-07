@@ -91,6 +91,8 @@
   const confirmSpeakerBtn = $("confirm-speaker-btn");
   const maskToggleBtn = $("mask-toggle-btn");
   const privacyMask = $("privacy-mask");
+  const imgLightbox = $("img-lightbox");
+  const imgLightboxImg = $("img-lightbox-img");
   const toastEl = $("toast");
   const remoteAudiosEl = $("remote-audios");
 
@@ -1590,7 +1592,7 @@
         if (!channel || !isSubscribed || !dataUrl) return false;
         const CHUNK_SIZE = 18000;
         const total = Math.ceil(dataUrl.length / CHUNK_SIZE);
-        if (total <= 0 || total > 20) return false;
+        if (total <= 0 || total > 45) return false;
         const imgId = generatePeerId();
         for (let idx = 0; idx < total; idx++) {
           const chunk = dataUrl.slice(idx * CHUNK_SIZE, (idx + 1) * CHUNK_SIZE);
@@ -1608,7 +1610,7 @@
                 chunk,
               },
             });
-          }, idx * 35);
+          }, idx * 28);
         }
         return true;
       },
@@ -2106,6 +2108,10 @@
               img.className = "chat-img-thumb";
               img.src = msg.imageUrl;
               img.alt = "Ảnh đã gửi";
+              img.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openImageLightbox(msg.imageUrl);
+              });
               pill.appendChild(img);
             }
           } else {
@@ -2127,6 +2133,10 @@
               img.className = "chat-img-thumb";
               img.src = msg.imageUrl;
               img.alt = "Ảnh nhận được";
+              img.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openImageLightbox(msg.imageUrl);
+              });
               block.appendChild(img);
             }
           } else {
@@ -2191,6 +2201,10 @@
           img.className = "chat-img-thumb";
           img.src = msg.imageUrl;
           img.alt = "Ảnh trong phòng";
+          img.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openImageLightbox(msg.imageUrl);
+          });
           bubble.appendChild(img);
         }
         chatStreamEl.appendChild(bubble);
@@ -2229,7 +2243,7 @@
 
   function handleIncomingChatImageChunk(payload) {
     const { from, name, imgId, idx, total, chunk } = payload || {};
-    if (!imgId || typeof idx !== "number" || typeof total !== "number" || total <= 0 || total > 20 || !chunk) {
+    if (!imgId || typeof idx !== "number" || typeof total !== "number" || total <= 0 || total > 45 || !chunk) {
       return;
     }
     let bucket = incomingImages.get(imgId);
@@ -2264,6 +2278,32 @@
       }
     }
   }
+
+  // Fullscreen image viewer (tap photo to zoom, tap anywhere to close)
+  let lightboxTimer = null;
+
+  function closeImageLightbox() {
+    clearTimeout(lightboxTimer);
+    lightboxTimer = null;
+    if (imgLightbox) imgLightbox.classList.add("hidden");
+    if (imgLightboxImg) imgLightboxImg.src = "";
+    if (chatMaskOn) hideAllRevealedMessages();
+  }
+
+  function openImageLightbox(url) {
+    if (!imgLightbox || !imgLightboxImg || !url) return;
+    clearTimeout(lightboxTimer);
+    imgLightboxImg.src = url;
+    imgLightbox.classList.remove("hidden");
+    if (chatMaskOn) {
+      lightboxTimer = setTimeout(() => {
+        lightboxTimer = null;
+        closeImageLightbox();
+      }, 8000);
+    }
+  }
+
+  if (imgLightbox) imgLightbox.addEventListener("click", closeImageLightbox);
 
   // Compact floating camera preview popup (+ button -> tap preview to snap & send)
   let camStream = null;
@@ -2300,8 +2340,8 @@
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: camFacing },
-            width: { ideal: 960 },
-            height: { ideal: 1280 },
+            width: { ideal: 1440 },
+            height: { ideal: 1920 },
           },
           audio: false, // Never touch active call microphone!
         });
@@ -2337,7 +2377,7 @@
     const vh = camPreviewVideo.videoHeight;
     if (!vw || !vh) return;
 
-    const maxEdge = 840;
+    const maxEdge = 1440;
     const scale = Math.min(1, maxEdge / Math.max(vw, vh));
     const cw = Math.max(1, Math.round(vw * scale));
     const ch = Math.max(1, Math.round(vh * scale));
@@ -2351,7 +2391,10 @@
       return;
     }
     ctx.drawImage(camPreviewVideo, 0, 0, cw, ch);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    let dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+    if (dataUrl.length > 760000) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+    }
     closeCamPopup();
 
     if (signaling && typeof signaling.sendChatImage === "function") {
@@ -2407,6 +2450,7 @@
   function closeInCallChat() {
     if (!chatOpen) return;
     chatOpen = false;
+    closeImageLightbox();
     closeCamPopup();
     clearTempUnmaskTimer();
     hideAllRevealedMessages();
@@ -2420,6 +2464,7 @@
   function resetInCallChat() {
     chatOpen = false;
     chatMaskOn = false;
+    closeImageLightbox();
     closeCamPopup();
     clearTempUnmaskTimer();
     clearAllChatTimers();
@@ -2657,8 +2702,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v27 · TURN"
-        : "Sẵn sàng · v27 · STUN";
+        ? "Sẵn sàng · v28 · TURN"
+        : "Sẵn sàng · v28 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
