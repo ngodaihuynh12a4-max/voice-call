@@ -954,17 +954,18 @@ body.is-chat-ai .mask-trigger {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #2f3236;
+  background: transparent;
 }
 
 .g-seen-dot.is-seen {
-  background: #8ab4f8;
+  background: #7c7f82;
 }
 
-.c-seen-text {
-  margin-left: 4px;
-  font-size: 0.68rem;
-  color: rgba(255, 255, 255, 0.85);
+.c-seen-below {
+  align-self: flex-end;
+  font-size: 0.7rem;
+  color: var(--text-3);
+  margin: -6px 4px 2px 0;
 }
 
 .chat-typing-bar {

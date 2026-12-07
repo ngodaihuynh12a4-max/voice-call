@@ -2254,12 +2254,6 @@
         const meta = document.createElement("div");
         meta.className = "c-msg-meta";
         meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}`;
-        if (msg.isMe && msg.seen) {
-          const seenEl = document.createElement("span");
-          seenEl.className = "c-seen-text";
-          seenEl.textContent = "· Đã xem";
-          meta.appendChild(seenEl);
-        }
         bubble.appendChild(meta);
         if (msg.realText) {
           const body = document.createElement("div");
@@ -2278,6 +2272,12 @@
           bubble.appendChild(img);
         }
         chatStreamEl.appendChild(bubble);
+        if (msg.isMe && msg.seen) {
+          const seenBelow = document.createElement("div");
+          seenBelow.className = "c-seen-below";
+          seenBelow.textContent = "Đã xem";
+          chatStreamEl.appendChild(seenBelow);
+        }
       }
     }
 
@@ -3044,8 +3044,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v32 · TURN"
-        : "Sẵn sàng · v32 · STUN";
+        ? "Sẵn sàng · v33 · TURN"
+        : "Sẵn sàng · v33 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
