@@ -151,14 +151,14 @@
     typeof HTMLMediaElement !== "undefined" &&
     typeof HTMLMediaElement.prototype.setSinkId === "function";
 
-  let speakerVolume = 1.0;
+  let speakerVolume = isAndroid ? 0.75 : 1.0;
   let speakerOn = false;
   let selectedInputDeviceId = "";
   let selectedOutputDeviceId = "";
   let audioPrefs = {
     noiseSuppression: true,
     echoCancellation: true,
-    autoGainControl: false,
+    autoGainControl: true,
     windFilter: true,
   };
 
@@ -323,7 +323,7 @@
 
     const desiredParams = [
       ["minptime", "10"],
-      ["usedtx", "0"],
+      ["usedtx", "1"],
       ["useinbandfec", "0"],
       ["stereo", "0"],
       ["sprop-stereo", "0"],
@@ -374,7 +374,7 @@
   }
 
   function applyLowLatencyReceiver(receiver) {
-    if (!receiver) return;
+    if (!receiver || audioPrefs.echoCancellation) return;
     try {
       if ("jitterBufferTarget" in receiver) {
         receiver.jitterBufferTarget = 10; // ms (W3C standard)
@@ -450,9 +450,10 @@
   }
 
   function shouldBypassWebAudioMic() {
-    // On iOS Safari, opening AudioContext + createMediaStreamSource(mic) breaks
-    // Apple's hardware VoiceProcessingIO AEC, causing the remote peer (Android) to hear echo.
-    return isIOS && audioPrefs.echoCancellation;
+    // Opening AudioContext + createMediaStreamSource(mic) breaks hardware AEC
+    // on BOTH iOS Safari (VoiceProcessingIO) and Android Chrome (AcousticEchoCanceler /
+    // MODE_IN_COMMUNICATION), causing severe speakerphone echo on both ends.
+    return Boolean(audioPrefs.echoCancellation);
   }
 
   function teardownMicAudioCtx() {
@@ -570,13 +571,14 @@
   }
 
   function buildAudioConstraints() {
+    const ec = Boolean(audioPrefs.echoCancellation);
     const constraints = {
-      echoCancellation: audioPrefs.echoCancellation,
-      noiseSuppression: audioPrefs.noiseSuppression,
-      autoGainControl: audioPrefs.autoGainControl,
+      echoCancellation: ec,
+      noiseSuppression: Boolean(audioPrefs.noiseSuppression),
+      autoGainControl: ec ? true : Boolean(audioPrefs.autoGainControl),
       channelCount: 1,
     };
-    if (!audioPrefs.echoCancellation) {
+    if (!ec) {
       // Only request ultra-low capture latency when hardware AEC is off
       // so Android Chrome / iOS Safari always engage full hardware VoiceProcessing AEC when ON.
       constraints.latency = 0.01;
@@ -2014,6 +2016,13 @@
     applySpeakerSettingsAllPeers();
     unlockAudioPlayback();
     showToast("Đã bật loa nghe");
+    if (inCall && isIOS && audioPrefs.echoCancellation && peers.size > 0 && getRawAudioTrack()) {
+      setTimeout(() => {
+        if (inCall && speakerOn && audioPrefs.echoCancellation && getRawAudioTrack()) {
+          applyAudioConstraintsLive(true);
+        }
+      }, 150);
+    }
   });
 
   // Audio settings bottom sheet (volume, speaker/mic devices, noise suppression)
@@ -2077,7 +2086,11 @@
         localStorage.setItem("voicelite_hpf", audioPrefs.windFilter ? "1" : "0");
       } catch (_) {}
       applyWindFilterNode();
-      showToast(audioPrefs.windFilter ? "Đã bật lọc gió & ù quạt 85Hz" : "Đã tắt lọc gió & ù quạt");
+      if (shouldBypassWebAudioMic()) {
+        showToast("Đang ưu tiên khử vọng phần cứng (lọc gió 85Hz dùng khi tắt khử vọng)");
+      } else {
+        showToast(audioPrefs.windFilter ? "Đã bật lọc gió & ù quạt 85Hz" : "Đã tắt lọc gió & ù quạt");
+      }
     });
   }
 
@@ -2938,7 +2951,9 @@
   }
 
   function syncMediaSession(active) {
-    if (!("mediaSession" in navigator)) return;
+    // Do not claim Media Playback session on iOS/Android: it interferes with
+    // hardware VoiceChat / MODE_IN_COMMUNICATION AEC and routes audio to loud media speaker.
+    if (isMobile || !("mediaSession" in navigator)) return;
     try {
       navigator.mediaSession.playbackState = active ? "playing" : "none";
       if (active) {
@@ -3130,6 +3145,8 @@
       iosVolumeNote.classList.remove("hidden");
       if (volumeSliderRow) volumeSliderRow.classList.add("hidden");
       if (volumeLabelRow) volumeLabelRow.classList.add("hidden");
+    } else if (volumeSlider) {
+      volumeSlider.value = String(Math.round(speakerVolume * 100));
     }
     applySpeakerSettingsAllPeers();
     refreshAudioDevices();
@@ -3152,8 +3169,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v37 · TURN"
-        : "Sẵn sàng · v37 · STUN";
+        ? "Sẵn sàng · v38 · TURN"
+        : "Sẵn sàng · v38 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
