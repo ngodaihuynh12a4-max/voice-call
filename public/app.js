@@ -449,9 +449,44 @@
     } catch (_) {}
   }
 
+  function shouldBypassWebAudioMic() {
+    // On iOS Safari, opening AudioContext + createMediaStreamSource(mic) breaks
+    // Apple's hardware VoiceProcessingIO AEC, causing the remote peer (Android) to hear echo.
+    return isIOS && audioPrefs.echoCancellation;
+  }
+
+  function teardownMicAudioCtx() {
+    if (micSourceNode) {
+      try { micSourceNode.disconnect(); } catch (_) {}
+      micSourceNode = null;
+    }
+    if (micHpfNode) {
+      try { micHpfNode.disconnect(); } catch (_) {}
+      micHpfNode = null;
+    }
+    if (micGainNode) {
+      try { micGainNode.disconnect(); } catch (_) {}
+      micGainNode = null;
+    }
+    if (micAudioCtx) {
+      try { micAudioCtx.close().catch(() => {}); } catch (_) {}
+      micAudioCtx = null;
+    }
+    micAnalyser = null;
+    micDestStream = null;
+    micTimeBuf = null;
+  }
+
   function attachStreamToMicPipeline(stream) {
     localStream = stream;
     const rawTrack = stream.getAudioTracks()[0];
+
+    if (shouldBypassWebAudioMic()) {
+      teardownMicAudioCtx();
+      updateMicGain();
+      return getRawAudioTrack();
+    }
+
     if (rawTrack) rawTrack.enabled = true; // Keep raw hardware track live to prevent iOS route flips
 
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -627,8 +662,11 @@
       }
     }
 
-    // Smooth re-acquire & swap source into GainNode (preserves mute gain & avoids WebRTC replaceTrack!)
+    // Smooth re-acquire & swap source cleanly
     try {
+      if (shouldBypassWebAudioMic()) {
+        teardownMicAudioCtx();
+      }
       const freshStream = await navigator.mediaDevices.getUserMedia({
         video: false,
         audio: buildAudioConstraints(),
@@ -3114,8 +3152,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v36 · TURN"
-        : "Sẵn sàng · v36 · STUN";
+        ? "Sẵn sàng · v37 · TURN"
+        : "Sẵn sàng · v37 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
