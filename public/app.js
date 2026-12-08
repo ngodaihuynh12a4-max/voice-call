@@ -60,6 +60,7 @@
   const outputDeviceSelect = $("output-device-select");
   const outputDeviceNote = $("output-device-note");
   const inputDeviceSelect = $("input-device-select");
+  const toggleEc = $("toggle-ec");
   const toggleNs = $("toggle-ns");
   const toggleHpf = $("toggle-hpf");
   const leaveBtn = $("leave-btn");
@@ -156,7 +157,7 @@
   let selectedOutputDeviceId = "";
   let audioPrefs = {
     noiseSuppression: true,
-    echoCancellation: false,
+    echoCancellation: true,
     autoGainControl: false,
     windFilter: true,
   };
@@ -539,8 +540,12 @@
       noiseSuppression: audioPrefs.noiseSuppression,
       autoGainControl: audioPrefs.autoGainControl,
       channelCount: 1,
-      latency: 0.01,
     };
+    if (!audioPrefs.echoCancellation) {
+      // Only request ultra-low capture latency when hardware AEC is off
+      // so Android Chrome / iOS Safari always engage full hardware VoiceProcessing AEC when ON.
+      constraints.latency = 0.01;
+    }
     if (selectedInputDeviceId) {
       constraints.deviceId = { ideal: selectedInputDeviceId };
     }
@@ -2015,6 +2020,18 @@
 
   toggleNs.addEventListener("change", handleAudioFilterChange);
 
+  if (toggleEc) {
+    toggleEc.addEventListener("change", async () => {
+      audioPrefs.echoCancellation = toggleEc.checked;
+      try {
+        localStorage.setItem("voicelite_ec", audioPrefs.echoCancellation ? "1" : "0");
+      } catch (_) {}
+      // Re-acquire mic cleanly so iOS VoiceProcessingIO / Android hardware AEC toggles reliably
+      await applyAudioConstraintsLive(true);
+      showToast(audioPrefs.echoCancellation ? "Đã bật khử tiếng vọng loa" : "Đã tắt khử tiếng vọng loa");
+    });
+  }
+
   if (toggleHpf) {
     toggleHpf.addEventListener("change", () => {
       audioPrefs.windFilter = toggleHpf.checked;
@@ -3046,6 +3063,12 @@
     if (savedName) nameInput.value = savedName;
 
     try {
+      const savedEc = localStorage.getItem("voicelite_ec");
+      if (savedEc === "0") audioPrefs.echoCancellation = false;
+      if (toggleEc) toggleEc.checked = audioPrefs.echoCancellation;
+    } catch (_) {}
+
+    try {
       const savedHpf = localStorage.getItem("voicelite_hpf");
       if (savedHpf === "0") audioPrefs.windFilter = false;
       if (toggleHpf) toggleHpf.checked = audioPrefs.windFilter;
@@ -3091,8 +3114,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v35 · TURN"
-        : "Sẵn sàng · v35 · STUN";
+        ? "Sẵn sàng · v36 · TURN"
+        : "Sẵn sàng · v36 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
