@@ -745,6 +745,48 @@ body.is-chat-ai .mask-trigger {
   color: #f1f3f4;
 }
 
+/* Android-only normal chat keyboard layout: tracks visualViewport height so soft keyboard never covers composer/messages */
+body.android-chat-normal {
+  overflow: hidden;
+  height: var(--vvh, 100dvh);
+  min-height: var(--vvh, 100dvh);
+}
+
+body.android-chat-normal .app {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vvt, 0px);
+  height: var(--vvh, 100dvh);
+  min-height: 0;
+  padding: calc(10px + env(safe-area-inset-top)) 16px calc(10px + env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+
+body.android-chat-normal .chat-screen:not(.is-ai-mask) {
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-top {
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
+  flex-shrink: 0;
+  padding-top: 8px;
+  padding-bottom: 2px;
+}
+
+.chat-img-pending {
+  font-size: 0.78rem;
+  color: var(--text-2);
+  font-style: italic;
+  padding: 4px 0;
+}
+
 .chat-top {
   display: flex;
   align-items: center;

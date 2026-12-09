@@ -1563,7 +1563,8 @@
                 payload.from,
                 payload.name || "Người kia",
                 String(payload.text),
-                payload.msgId || ""
+                payload.msgId || "",
+                payload.deviceId || ""
               );
             }
           })
@@ -1571,6 +1572,30 @@
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (typeof handlers.onChatImageChunk === "function") {
               handlers.onChatImageChunk(payload);
+            }
+          })
+          .on("broadcast", { event: "chat_sync_req" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId) return;
+            if (payload.to && payload.to !== localPeerId) return;
+            if (typeof handlers.onChatSyncReq === "function") {
+              handlers.onChatSyncReq(
+                payload.from,
+                Array.isArray(payload.knownIds) ? payload.knownIds : []
+              );
+            }
+          })
+          .on("broadcast", { event: "chat_sync_res" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId) return;
+            if (payload.to !== localPeerId || !Array.isArray(payload.items)) return;
+            if (typeof handlers.onChatSyncRes === "function") {
+              handlers.onChatSyncRes(payload.items);
+            }
+          })
+          .on("broadcast", { event: "chat_sync_img" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId) return;
+            if (payload.to !== localPeerId) return;
+            if (typeof handlers.onChatSyncImgChunk === "function") {
+              handlers.onChatSyncImgChunk(payload);
             }
           })
           .on("broadcast", { event: "chat_typing" }, ({ payload }) => {
@@ -1657,7 +1682,13 @@
         channel.send({
           type: "broadcast",
           event: "chat",
-          payload: { from: localPeerId, name: senderName || "Khách", text, msgId: msgId || "" },
+          payload: {
+            from: localPeerId,
+            deviceId: localDeviceId,
+            name: senderName || "Khách",
+            text,
+            msgId: msgId || "",
+          },
         });
         return true;
       },
@@ -1692,6 +1723,7 @@
               event: "chat_img",
               payload: {
                 from: localPeerId,
+                deviceId: localDeviceId,
                 name: senderName || "Khách",
                 imgId,
                 idx,
@@ -1700,6 +1732,71 @@
               },
             });
           }, idx * 28);
+        }
+        return true;
+      },
+      sendChatSyncReq(to, knownIds) {
+        if (!channel || !isSubscribed || !to) return false;
+        channel.send({
+          type: "broadcast",
+          event: "chat_sync_req",
+          payload: {
+            from: localPeerId,
+            to,
+            knownIds: Array.isArray(knownIds) ? knownIds.slice(-100) : [],
+          },
+        });
+        return true;
+      },
+      sendChatSyncRes(to, items) {
+        if (!channel || !isSubscribed || !to || !Array.isArray(items) || items.length === 0) return false;
+        const BATCH = 30;
+        for (let i = 0; i < items.length; i += BATCH) {
+          const slice = items.slice(i, i + BATCH);
+          const delay = Math.floor(i / BATCH) * 40;
+          setTimeout(() => {
+            if (!channel || !isSubscribed || closedByUser) return;
+            channel.send({
+              type: "broadcast",
+              event: "chat_sync_res",
+              payload: { from: localPeerId, to, items: slice },
+            });
+          }, delay);
+        }
+        return true;
+      },
+      sendChatSyncImages(to, images) {
+        if (!channel || !isSubscribed || !to || !Array.isArray(images) || images.length === 0) return false;
+        const CHUNK_SIZE = 18000;
+        let step = 0;
+        for (const item of images) {
+          if (!item || !item.imageUrl || !item.remoteId) continue;
+          const total = Math.ceil(item.imageUrl.length / CHUNK_SIZE);
+          if (total <= 0 || total > 45) continue;
+          for (let idx = 0; idx < total; idx++) {
+            const chunk = item.imageUrl.slice(idx * CHUNK_SIZE, (idx + 1) * CHUNK_SIZE);
+            const delay = 120 + step * 35;
+            step++;
+            setTimeout(() => {
+              if (!channel || !isSubscribed || closedByUser) return;
+              channel.send({
+                type: "broadcast",
+                event: "chat_sync_img",
+                payload: {
+                  from: localPeerId,
+                  to,
+                  imgId: item.remoteId,
+                  name: item.senderName || "Người kia",
+                  deviceId: item.senderDeviceId || "",
+                  timeStr: item.timeStr || "",
+                  createdAt: item.createdAt || 0,
+                  idx,
+                  total,
+                  chunk,
+                },
+              });
+            }, delay);
+          }
         }
         return true;
       },
@@ -1784,6 +1881,7 @@
           removeAllPeers();
         }
         myPeerId = peerId;
+        joinedRoomAt = Date.now();
         for (const p of existingPeers) {
           const entry = ensurePeer(p.id, p.name, Boolean(p.muted));
           entry.muted = Boolean(p.muted);
@@ -1791,12 +1889,18 @@
         updateCallStatusUI();
         renderPeers();
         syncMicHardware(false);
+        if (existingPeers.length > 0) {
+          requestRoomChatSync(existingPeers[0].id);
+        }
       },
       onPeerJoined(peer) {
         if (!peer || peer.id === myPeerId) return;
         ensurePeer(peer.id, peer.name, Boolean(peer.muted));
         showToast(`${peer.name || "Ai đó"} đã vào phòng`);
         syncMicHardware(false);
+        if (chatHistory.length === 0 && Date.now() - joinedRoomAt < 5000) {
+          requestRoomChatSync(peer.id);
+        }
         setTimeout(() => {
           if (inCall && signaling) {
             signaling.sendState(userMuted || !getRawAudioTrack());
@@ -1823,11 +1927,13 @@
       onSignal(fromId, payload) {
         handleIncomingSignal(fromId, payload);
       },
-      onChat(fromId, senderName, text, remoteId) {
+      onChat(fromId, senderName, text, remoteId, senderDeviceId) {
         const peer = peers.get(fromId);
         const displayName = (peer && peer.name) || senderName || "Người kia";
         clearRemoteTyping();
-        const msg = addChatMessage(displayName, text, false, "", remoteId);
+        const msg = addChatMessage(displayName, text, false, "", remoteId, {
+          senderDeviceId: senderDeviceId || "",
+        });
         if (chatOpen && !chatMaskOn && !document.hidden) {
           markRemoteMessageSeen(msg);
         }
@@ -1843,6 +1949,15 @@
       },
       onChatImageChunk(payload) {
         handleIncomingChatImageChunk(payload);
+      },
+      onChatSyncReq(fromId, knownIds) {
+        handleChatSyncReq(fromId, knownIds);
+      },
+      onChatSyncRes(items) {
+        handleChatSyncRes(items);
+      },
+      onChatSyncImgChunk(payload) {
+        handleIncomingChatSyncImageChunk(payload);
       },
       onChatTyping(fromId, senderName, isTyping) {
         const peer = peers.get(fromId);
@@ -1860,6 +1975,10 @@
       onReconnected() {
         if (!inCall) return;
         recoverConnections(false);
+        const firstPeerId = peers.keys().next().value;
+        if (firstPeerId) {
+          requestRoomChatSync(firstPeerId);
+        }
       },
       onError(message) {
         showToast(message);
@@ -2272,6 +2391,11 @@
                 openImageLightbox(msg.imageUrl);
               });
               block.appendChild(img);
+            } else if (msg.pendingImage) {
+              const pending = document.createElement("div");
+              pending.className = "chat-img-pending";
+              pending.textContent = "Đang tải lại ảnh...";
+              block.appendChild(pending);
             }
           } else {
             const tpl = msg.fakeText;
@@ -2340,6 +2464,11 @@
             openImageLightbox(msg.imageUrl);
           });
           bubble.appendChild(img);
+        } else if (msg.pendingImage) {
+          const pending = document.createElement("div");
+          pending.className = "chat-img-pending";
+          pending.textContent = "Đang tải lại ảnh...";
+          bubble.appendChild(pending);
         }
         chatStreamEl.appendChild(bubble);
         if (msg.isMe && msg.seen) {
@@ -2365,22 +2494,35 @@
     }
   }
 
-  function addChatMessage(senderName, realText, isMe, imageUrl = "", remoteId = "") {
+  function addChatMessage(senderName, realText, isMe, imageUrl = "", remoteId = "", opts = {}) {
+    const rid = remoteId || generatePeerId();
+    const existing = chatHistory.find((m) => m.remoteId === rid);
+    if (existing) {
+      if (imageUrl && !existing.imageUrl) {
+        existing.imageUrl = imageUrl;
+        existing.pendingImage = false;
+        renderChatStream(opts.scroll !== false);
+      }
+      return existing;
+    }
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
     const entry = {
       id: ++chatSeq,
-      remoteId: remoteId || generatePeerId(),
+      remoteId: rid,
       isMe,
       senderName,
+      senderDeviceId: isMe ? localDeviceId : (opts.senderDeviceId || ""),
       realText: realText || "",
       imageUrl: imageUrl || "",
+      pendingImage: Boolean(opts.pendingImage && !imageUrl),
       fakeText: pickFakeText(isMe),
-      timeStr: `${hh}:${mm}`,
+      timeStr: opts.timeStr || `${hh}:${mm}`,
+      createdAt: Number(opts.createdAt) || Date.now(),
       revealed: false,
-      seen: false,
-      sentSeen: false,
+      seen: Boolean(opts.seen),
+      sentSeen: Boolean(opts.sentSeen),
       hideTimer: null,
     };
     chatHistory.push(entry);
@@ -2388,7 +2530,9 @@
       const removed = chatHistory.shift();
       if (removed && removed.hideTimer) clearTimeout(removed.hideTimer);
     }
-    renderChatStream(true);
+    if (!opts.skipRender) {
+      renderChatStream(opts.scroll !== false);
+    }
     return entry;
   }
 
@@ -2478,9 +2622,164 @@
 
   // Incoming chunked image assembler (memory-only, auto-expires incomplete chunks)
   const incomingImages = new Map();
+  const incomingSyncImages = new Map();
+  const recentSyncReplies = new Map();
+  let joinedRoomAt = 0;
+  let chatSyncRetryTimer = null;
+
+  function requestRoomChatSync(targetPeerId) {
+    if (!inCall || !targetPeerId || !signaling || typeof signaling.sendChatSyncReq !== "function") {
+      return;
+    }
+    const knownIds = chatHistory.map((m) => m.remoteId).filter(Boolean);
+    signaling.sendChatSyncReq(targetPeerId, knownIds);
+    clearTimeout(chatSyncRetryTimer);
+    if (chatHistory.length === 0) {
+      chatSyncRetryTimer = setTimeout(() => {
+        if (!inCall || chatHistory.length > 0 || peers.size === 0) return;
+        const fallbackId = peers.keys().next().value;
+        if (fallbackId && signaling && typeof signaling.sendChatSyncReq === "function") {
+          signaling.sendChatSyncReq(fallbackId, []);
+        }
+      }, 1800);
+    }
+  }
+
+  function handleChatSyncReq(fromPeerId, knownIds) {
+    if (!inCall || !fromPeerId || chatHistory.length === 0 || !signaling) return;
+    const lastSent = recentSyncReplies.get(fromPeerId) || 0;
+    if (Date.now() - lastSent < 2500) return;
+    recentSyncReplies.set(fromPeerId, Date.now());
+
+    const knownSet = new Set(Array.isArray(knownIds) ? knownIds : []);
+    const missing = chatHistory.slice(-100).filter((m) => m.remoteId && !knownSet.has(m.remoteId));
+    if (missing.length === 0) return;
+
+    // Limit synced full images to the 10 most recent image messages in this session
+    const imageMsgs = missing.filter((m) => Boolean(m.imageUrl));
+    const recentImages = imageMsgs.slice(-10);
+    const recentImageIds = new Set(recentImages.map((m) => m.remoteId));
+
+    const payloadItems = missing.map((m) => ({
+      remoteId: m.remoteId,
+      senderName: m.senderName || "Người kia",
+      senderDeviceId: m.senderDeviceId || "",
+      realText: m.realText || "",
+      timeStr: m.timeStr || "",
+      createdAt: m.createdAt || 0,
+      hasImage: Boolean(m.imageUrl && recentImageIds.has(m.remoteId)),
+      staleImage: Boolean(m.imageUrl && !recentImageIds.has(m.remoteId)),
+      seen: Boolean(m.seen),
+    }));
+
+    if (typeof signaling.sendChatSyncRes === "function") {
+      signaling.sendChatSyncRes(fromPeerId, payloadItems);
+    }
+    if (recentImages.length > 0 && typeof signaling.sendChatSyncImages === "function") {
+      signaling.sendChatSyncImages(fromPeerId, recentImages);
+    }
+  }
+
+  function handleChatSyncRes(items) {
+    if (!inCall || !Array.isArray(items) || items.length === 0) return;
+    clearTimeout(chatSyncRetryTimer);
+    let added = 0;
+    let hasRemote = false;
+
+    for (const item of items) {
+      if (!item || !item.remoteId) continue;
+      if (chatHistory.some((m) => m.remoteId === item.remoteId)) continue;
+      const isMe = Boolean(item.senderDeviceId && item.senderDeviceId === localDeviceId);
+      const text = item.staleImage && !item.realText ? "[Ảnh cũ trong phiên]" : (item.realText || "");
+      addChatMessage(
+        isMe ? myName : (item.senderName || "Người kia"),
+        text,
+        isMe,
+        "",
+        item.remoteId,
+        {
+          senderDeviceId: item.senderDeviceId || "",
+          timeStr: item.timeStr || "",
+          createdAt: item.createdAt || Date.now(),
+          pendingImage: Boolean(item.hasImage),
+          seen: Boolean(item.seen),
+          sentSeen: !isMe,
+          skipRender: true,
+        }
+      );
+      added++;
+      if (!isMe) hasRemote = true;
+    }
+
+    if (added > 0) {
+      chatHistory.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      while (chatHistory.length > 100) {
+        const removed = chatHistory.shift();
+        if (removed && removed.hideTimer) clearTimeout(removed.hideTimer);
+      }
+      renderChatStream(true);
+      if (!chatOpen && hasRemote && chatUnreadDot) {
+        chatUnreadDot.classList.remove("hidden");
+      }
+    }
+  }
+
+  function handleIncomingChatSyncImageChunk(payload) {
+    const { name, deviceId, imgId, timeStr, createdAt, idx, total, chunk } = payload || {};
+    if (!inCall || !imgId || typeof idx !== "number" || typeof total !== "number" || total <= 0 || total > 45 || !chunk) {
+      return;
+    }
+    let bucket = incomingSyncImages.get(imgId);
+    if (!bucket) {
+      bucket = {
+        name: name || "Người kia",
+        deviceId: deviceId || "",
+        timeStr: timeStr || "",
+        createdAt: Number(createdAt) || Date.now(),
+        total,
+        parts: new Array(total),
+        received: 0,
+        timer: null,
+      };
+      incomingSyncImages.set(imgId, bucket);
+    }
+    clearTimeout(bucket.timer);
+    bucket.timer = setTimeout(() => incomingSyncImages.delete(imgId), 45000);
+    if (bucket.parts[idx] === undefined) {
+      bucket.parts[idx] = String(chunk);
+      bucket.received++;
+    }
+    if (bucket.received === bucket.total) {
+      clearTimeout(bucket.timer);
+      incomingSyncImages.delete(imgId);
+      const dataUrl = bucket.parts.join("");
+      if (!dataUrl.startsWith("data:image/")) return;
+      const existing = chatHistory.find((m) => m.remoteId === imgId);
+      if (existing) {
+        existing.imageUrl = dataUrl;
+        existing.pendingImage = false;
+        renderChatStream(true);
+      } else {
+        const isMe = Boolean(bucket.deviceId && bucket.deviceId === localDeviceId);
+        addChatMessage(
+          isMe ? myName : bucket.name,
+          "",
+          isMe,
+          dataUrl,
+          imgId,
+          {
+            senderDeviceId: bucket.deviceId,
+            timeStr: bucket.timeStr,
+            createdAt: bucket.createdAt,
+            sentSeen: !isMe,
+          }
+        );
+      }
+    }
+  }
 
   function handleIncomingChatImageChunk(payload) {
-    const { from, name, imgId, idx, total, chunk } = payload || {};
+    const { from, name, deviceId, imgId, idx, total, chunk } = payload || {};
     if (!imgId || typeof idx !== "number" || typeof total !== "number" || total <= 0 || total > 45 || !chunk) {
       return;
     }
@@ -2489,6 +2788,7 @@
       bucket = {
         from,
         name,
+        deviceId: deviceId || "",
         total,
         parts: new Array(total),
         received: 0,
@@ -2508,7 +2808,9 @@
       const peer = peers.get(from);
       const displayName = (peer && peer.name) || name || "Người kia";
       clearRemoteTyping();
-      const msg = addChatMessage(displayName, "", false, dataUrl, imgId);
+      const msg = addChatMessage(displayName, "", false, dataUrl, imgId, {
+        senderDeviceId: bucket.deviceId || "",
+      });
       if (chatOpen && !chatMaskOn && !document.hidden) {
         markRemoteMessageSeen(msg);
       }
@@ -2747,6 +3049,41 @@
     chatSendSvg.classList.toggle("hidden", showMic);
   }
 
+  // Android-only Normal Chat keyboard viewport sync (leaves AI Mask & iOS Safari completely untouched)
+  function syncAndroidNormalChatViewport(scrollBottom = false) {
+    if (!isAndroid) return;
+    const active = Boolean(inCall && chatOpen && !chatMaskOn);
+    if (!active) {
+      document.body.classList.remove("android-chat-normal");
+      document.documentElement.style.removeProperty("--vvh");
+      document.documentElement.style.removeProperty("--vvt");
+      return;
+    }
+    const vv = window.visualViewport;
+    const h = Math.max(200, Math.round(vv ? vv.height : window.innerHeight));
+    const top = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
+    document.documentElement.style.setProperty("--vvh", `${h}px`);
+    document.documentElement.style.setProperty("--vvt", `${top}px`);
+    document.body.classList.add("android-chat-normal");
+    if (window.scrollY !== 0) {
+      window.scrollTo(0, 0);
+    }
+    if (scrollBottom && chatStreamEl) {
+      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+      requestAnimationFrame(() => {
+        if (chatStreamEl) chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+      });
+    }
+  }
+
+  if (isAndroid) {
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", () => syncAndroidNormalChatViewport(true));
+      window.visualViewport.addEventListener("scroll", () => syncAndroidNormalChatViewport(false));
+    }
+    window.addEventListener("resize", () => syncAndroidNormalChatViewport(true));
+  }
+
   function setChatMask(on) {
     chatMaskOn = Boolean(on);
     if (chatMaskOn) clearTempUnmaskTimer();
@@ -2764,6 +3101,7 @@
       document.title = chatMaskOn ? "Gemini" : "Gọi thoại";
       if (!chatMaskOn) markAllNormalVisibleSeen();
     }
+    syncAndroidNormalChatViewport(true);
     renderChatStream(true);
   }
 
@@ -2826,6 +3164,7 @@
     clearTempUnmaskTimer();
     hideAllRevealedMessages();
     document.body.classList.remove("is-chat-ai");
+    syncAndroidNormalChatViewport(false);
     if (chatView) chatView.classList.add("hidden");
     if (inCall) callView.classList.remove("hidden");
     if (maskToggleBtn) maskToggleBtn.setAttribute("aria-pressed", String(maskActive));
@@ -2841,12 +3180,17 @@
     clearTempUnmaskTimer();
     clearAllChatTimers();
     clearRemoteTyping();
+    clearTimeout(chatSyncRetryTimer);
     for (const b of incomingImages.values()) clearTimeout(b.timer);
     incomingImages.clear();
+    for (const b of incomingSyncImages.values()) clearTimeout(b.timer);
+    incomingSyncImages.clear();
+    recentSyncReplies.clear();
     chatHistory = [];
     qaCursor = -1;
     pendingReplyPair = null;
     document.body.classList.remove("is-chat-ai");
+    syncAndroidNormalChatViewport(false);
     if (chatView) {
       chatView.classList.remove("is-ai-mask");
       chatView.classList.add("hidden");
@@ -2867,6 +3211,18 @@
       syncComposerIcons();
       notifyLocalTyping();
     });
+    if (isAndroid) {
+      chatInput.addEventListener("focus", () => {
+        if (!chatOpen || chatMaskOn) return;
+        syncAndroidNormalChatViewport(true);
+        setTimeout(() => syncAndroidNormalChatViewport(true), 140);
+        setTimeout(() => syncAndroidNormalChatViewport(true), 340);
+      });
+      chatInput.addEventListener("blur", () => {
+        if (!chatOpen || chatMaskOn) return;
+        setTimeout(() => syncAndroidNormalChatViewport(false), 120);
+      });
+    }
   }
 
   if (chatComposer) {
@@ -3169,8 +3525,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v38 · TURN"
-        : "Sẵn sàng · v38 · STUN";
+        ? "Sẵn sàng · v39 · TURN"
+        : "Sẵn sàng · v39 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";
