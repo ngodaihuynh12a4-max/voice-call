@@ -73,6 +73,7 @@
   const chatMaskBtn = $("chat-mask-btn");
   const geminiMenuBtn = $("gemini-menu-btn");
   const geminiPanicBtn = $("gemini-panic-btn");
+  const geminiNudgeBtn = $("gemini-nudge-btn");
   const geminiBackBtn = $("gemini-back-btn");
   const geminiMoreBtn = $("gemini-more-btn");
   const chatPhotoBtn = $("chat-photo-btn");
@@ -292,7 +293,146 @@
     return `${m}:${s}`;
   }
 
+  // Pure PCM WAV discreet ~0.2s single "ting" chime (zero AudioContext -> never breaks hardware AEC)
+  let nudgeAudioEl = null;
+  let nudgeAudioUrl = "";
+  let nudgeAudioUnlocked = false;
+  let lastNudgeSentAt = 0;
+  let nudgeFlashTimer = null;
+
+  function buildDiscreetTingWavUrl() {
+    const sampleRate = 22050;
+    const durationSec = 0.21;
+    const numSamples = Math.floor(sampleRate * durationSec);
+    const dataSize = numSamples * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buf);
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, "data");
+    view.setUint32(40, dataSize, true);
+
+    for (let i = 0; i < numSamples; i++) {
+      const t = i / sampleRate;
+      const attack = Math.min(1, t / 0.006);
+      const env1 = Math.exp(-t * 19);
+      const env2 = Math.exp(-t * 34);
+      const sample =
+        attack *
+        (0.46 * env1 * Math.sin(2 * Math.PI * 1046.5 * t) +
+          0.11 * env2 * Math.sin(2 * Math.PI * 2093.0 * t));
+      const clamped = Math.max(-1, Math.min(1, sample));
+      view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+    }
+    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  }
+
+  function ensureNudgeAudioEl() {
+    if (nudgeAudioEl) return nudgeAudioEl;
+    try {
+      if (!nudgeAudioUrl) nudgeAudioUrl = buildDiscreetTingWavUrl();
+      const el = document.createElement("audio");
+      el.src = nudgeAudioUrl;
+      el.preload = "auto";
+      el.playsInline = true;
+      el.setAttribute("playsinline", "");
+      if (remoteAudiosEl) remoteAudiosEl.appendChild(el);
+      nudgeAudioEl = el;
+    } catch (_) {}
+    return nudgeAudioEl;
+  }
+
+  function primeNudgeAudioFromGesture() {
+    const el = ensureNudgeAudioEl();
+    if (!el || nudgeAudioUnlocked) return;
+    try {
+      el.muted = true;
+      const p = el.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          nudgeAudioUnlocked = true;
+          el.pause();
+          el.currentTime = 0;
+          el.muted = false;
+        }).catch(() => {
+          el.muted = false;
+        });
+      }
+    } catch (_) {
+      el.muted = false;
+    }
+  }
+
+  function playDiscreetNudgeChime() {
+    const el = ensureNudgeAudioEl();
+    if (!el) return;
+    try {
+      el.muted = false;
+      if (!isIOS) {
+        el.volume = Math.max(0.25, Math.min(1, speakerVolume));
+      }
+      if (supportsSinkId && selectedOutputDeviceId) {
+        el.setSinkId(selectedOutputDeviceId).catch(() => {});
+      }
+      el.pause();
+      el.currentTime = 0;
+      el.play().catch(() => {});
+    } catch (_) {}
+  }
+
+  function triggerAiMaskNudge() {
+    if (!inCall || !chatOpen || !chatMaskOn) return;
+    const now = Date.now();
+    if (now - lastNudgeSentAt < 3000) return;
+    if (!signaling || typeof signaling.sendChatNudge !== "function") return;
+    const ok = signaling.sendChatNudge(myName);
+    if (!ok) return;
+    lastNudgeSentAt = now;
+    if (geminiNudgeBtn) {
+      geminiNudgeBtn.classList.add("is-nudged");
+      clearTimeout(nudgeFlashTimer);
+      nudgeFlashTimer = setTimeout(() => {
+        if (geminiNudgeBtn) geminiNudgeBtn.classList.remove("is-nudged");
+      }, 280);
+    }
+    if (isAndroid && typeof navigator.vibrate === "function") {
+      try { navigator.vibrate(20); } catch (_) {}
+    }
+  }
+
+  function handleIncomingChatNudge(fromId, senderName) {
+    if (!inCall) return;
+    // Strict silence when receiver has any Mask enabled (Privacy Mask or AI Mask)
+    if (maskActive || (chatOpen && chatMaskOn)) return;
+    const peer = peers.get(fromId);
+    const displayName = (peer && peer.name) || senderName || "Người kia";
+    if (!chatOpen && chatUnreadDot) {
+      chatUnreadDot.classList.remove("hidden");
+    }
+    // Only alert when receiver is on Home screen / background OR not currently viewing chat, AND speaker is ON
+    const isAwayFromChat = document.hidden || !chatOpen;
+    if (!isAwayFromChat || !speakerOn) return;
+
+    playDiscreetNudgeChime();
+    if (document.hidden) {
+      showAndroidBackgroundNotification(displayName, "Bạn có tin nhắn mới");
+    }
+  }
+
   function unlockAudioPlayback() {
+    primeNudgeAudioFromGesture();
     if (micAudioCtx && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed") {
       micAudioCtx.resume().catch(() => {});
     }
@@ -1609,6 +1749,12 @@
             if (typeof handlers.onChatSeen === "function") {
               handlers.onChatSeen(payload.msgIds);
             }
+          })
+          .on("broadcast", { event: "chat_nudge" }, ({ payload }) => {
+            if (!payload || !payload.from || payload.from === localPeerId) return;
+            if (typeof handlers.onChatNudge === "function") {
+              handlers.onChatNudge(payload.from, payload.name || "Người kia");
+            }
           });
 
         channel.subscribe(async (status) => {
@@ -1707,6 +1853,15 @@
           event: "chat_seen",
           payload: { from: localPeerId, msgIds },
         });
+      },
+      sendChatNudge(senderName) {
+        if (!channel || !isSubscribed) return false;
+        channel.send({
+          type: "broadcast",
+          event: "chat_nudge",
+          payload: { from: localPeerId, name: senderName || "Khách" },
+        });
+        return true;
       },
       sendChatImage(dataUrl, senderName, msgId) {
         if (!channel || !isSubscribed || !dataUrl) return false;
@@ -1967,6 +2122,9 @@
       onChatSeen(msgIds) {
         handleRemoteSeen(msgIds);
       },
+      onChatNudge(fromId, senderName) {
+        handleIncomingChatNudge(fromId, senderName);
+      },
       onReconnecting() {
         if (!inCall) return;
         callStatusDot.className = "chip-dot";
@@ -2009,6 +2167,9 @@
     await stopLocalMic();
     stopCallTimer();
     syncMediaSession(false);
+    if (nudgeAudioEl) {
+      try { nudgeAudioEl.pause(); nudgeAudioEl.currentTime = 0; } catch (_) {}
+    }
     resetInCallChat();
 
     if (window.location.pathname !== "/") {
@@ -3204,6 +3365,7 @@
   if (chatMaskBtn) chatMaskBtn.addEventListener("click", () => setChatMask(!chatMaskOn));
   if (geminiMenuBtn) geminiMenuBtn.addEventListener("click", () => toggleMaskSettingsSheet());
   if (geminiPanicBtn) geminiPanicBtn.addEventListener("click", hideAllRevealedMessages);
+  if (geminiNudgeBtn) geminiNudgeBtn.addEventListener("click", triggerAiMaskNudge);
   if (geminiBackBtn) geminiBackBtn.addEventListener("click", closeInCallChat);
   if (geminiMoreBtn) geminiMoreBtn.addEventListener("click", () => temporarilyDisableChatMask(10));
   if (chatInput) {
@@ -3525,8 +3687,8 @@
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
       backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v39 · TURN"
-        : "Sẵn sàng · v39 · STUN";
+        ? "Sẵn sàng · v40 · TURN"
+        : "Sẵn sàng · v40 · STUN";
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
       backendBadge.textContent = "Chưa cấu hình máy chủ";

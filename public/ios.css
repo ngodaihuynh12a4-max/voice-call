@@ -851,6 +851,19 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   padding: 4px 2px;
 }
 
+.gemini-brand-btn,
+.gemini-model-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.gemini-model-btn.is-nudged .gemini-model-text,
+.gemini-model-btn.is-nudged .gemini-chevron {
+  color: #e3e3e3;
+}
+
 .gemini-brand-name {
   font-size: 1.12rem;
   font-weight: 500;

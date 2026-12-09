@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
   <title>Gọi thoại</title>
-  <link rel="manifest" href="/manifest.json?v=39" />
-  <link rel="stylesheet" href="/ios.css?v=39" />
+  <link rel="manifest" href="/manifest.json?v=40" />
+  <link rel="stylesheet" href="/ios.css?v=40" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt màn hình AI Training ở góc trên cùng bên trái -->
@@ -234,13 +234,17 @@
             </svg>
           </button>
 
-          <button id="gemini-panic-btn" type="button" class="gemini-brand" title="Chạm để ẩn nhanh mọi tin nhắn">
-            <span class="gemini-brand-name">Gemini</span>
-            <span class="gemini-model-text">3.8 Flash</span>
-            <svg class="gemini-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9"/>
-            </svg>
-          </button>
+          <div class="gemini-brand">
+            <button id="gemini-panic-btn" type="button" class="gemini-brand-btn" title="Chạm để ẩn nhanh mọi tin nhắn">
+              <span class="gemini-brand-name">Gemini</span>
+            </button>
+            <button id="gemini-nudge-btn" type="button" class="gemini-model-btn" title="3.8 Flash">
+              <span class="gemini-model-text">3.8 Flash</span>
+              <svg class="gemini-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="gemini-top-right">
@@ -373,7 +377,7 @@
     <div id="remote-audios" class="audio-sink-bin" aria-hidden="true"></div>
   </main>
 
-  <script src="/mask-data.js?v=39"></script>
-  <script src="/app.js?v=39"></script>
+  <script src="/mask-data.js?v=40"></script>
+  <script src="/app.js?v=40"></script>
 </body>
 </html>
