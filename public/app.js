@@ -70,6 +70,7 @@
   const chatSendSvg = $("chat-send-svg");
   const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
+  const chatListEl = $("chat-list") || chatStreamEl;
   const chatComposer = $("chat-composer");
   const chatInput = $("chat-input");
   const speakerConfirmModal = $("speaker-confirm-modal");
@@ -82,6 +83,7 @@
   const maskSettingsSheet = $("mask-settings-sheet");
   const closeMaskSettingsBtn = $("close-mask-settings-btn");
   const optAutoRemask = $("opt-auto-remask");
+  const optAutoRemaskMain = $("opt-auto-remask-main");
   const optMaskSeen = $("opt-mask-seen");
   const imgLightbox = $("img-lightbox");
   const imgLightboxImg = $("img-lightbox-img");
@@ -2472,6 +2474,10 @@
 
   function isChatNearBottom() {
     if (!chatStreamEl) return true;
+    if (!chatMaskOn) {
+      // Normal mode uses flex-direction: column-reverse -> bottom is scrollTop === 0
+      return Math.abs(chatStreamEl.scrollTop) < 96;
+    }
     return chatStreamEl.scrollHeight - chatStreamEl.scrollTop - chatStreamEl.clientHeight < 96;
   }
 
@@ -2482,10 +2488,11 @@
   function scrollChatToBottom(smooth = false) {
     if (!chatStreamEl) return;
     hideScrollBottomPill();
+    const targetTop = !chatMaskOn ? 0 : chatStreamEl.scrollHeight;
     if (smooth && typeof chatStreamEl.scrollTo === "function") {
-      chatStreamEl.scrollTo({ top: chatStreamEl.scrollHeight, behavior: "smooth" });
+      chatStreamEl.scrollTo({ top: targetTop, behavior: "smooth" });
     } else {
-      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+      chatStreamEl.scrollTop = targetTop;
     }
   }
 
@@ -2510,7 +2517,7 @@
   }
 
   function ensureEmptyStateNode() {
-    if (!chatStreamEl) return;
+    if (!chatListEl) return;
     if (chatHistory.length > 0 || (!chatMaskOn && remoteTypingName)) {
       removeEmptyStateNode();
       return;
@@ -2528,7 +2535,7 @@
       empty.textContent = "Chưa có tin nhắn nào";
       emptyStateEl = empty;
     }
-    chatStreamEl.appendChild(emptyStateEl);
+    chatListEl.appendChild(emptyStateEl);
   }
 
   function buildChatMessageNode(msg, animate = false) {
@@ -2683,7 +2690,7 @@
   }
 
   function syncTypingBubbleNode() {
-    if (!chatStreamEl) return;
+    if (!chatListEl) return;
     const shouldShow = Boolean(!chatMaskOn && remoteTypingName);
     if (shouldShow) {
       removeEmptyStateNode();
@@ -2696,10 +2703,10 @@
           '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
         typingNodeEl = tb;
       }
-      if (typingNodeEl.parentNode !== chatStreamEl) {
-        chatStreamEl.appendChild(typingNodeEl);
-      } else if (chatStreamEl.lastElementChild !== typingNodeEl) {
-        chatStreamEl.appendChild(typingNodeEl);
+      if (typingNodeEl.parentNode !== chatListEl) {
+        chatListEl.appendChild(typingNodeEl);
+      } else if (chatListEl.lastElementChild !== typingNodeEl) {
+        chatListEl.appendChild(typingNodeEl);
       }
       if (wasNear) scrollChatToBottom(false);
     } else {
@@ -2719,15 +2726,15 @@
   }
 
   function appendChatMessageNode(msg) {
-    if (!chatStreamEl) return;
+    if (!chatListEl) return;
     removeEmptyStateNode();
     const wasNear = isChatNearBottom();
     const el = buildChatMessageNode(msg, true);
     chatNodeMap.set(msg.id, el);
-    if (typingNodeEl && typingNodeEl.parentNode === chatStreamEl) {
-      chatStreamEl.insertBefore(el, typingNodeEl);
+    if (typingNodeEl && typingNodeEl.parentNode === chatListEl) {
+      chatListEl.insertBefore(el, typingNodeEl);
     } else {
-      chatStreamEl.appendChild(el);
+      chatListEl.appendChild(el);
     }
     if (msg.isMe || wasNear) {
       scrollChatToBottom(true);
@@ -2776,8 +2783,8 @@
   }
 
   function renderChatStream(scrollToBottom = true) {
-    if (!chatStreamEl) return;
-    chatStreamEl.innerHTML = "";
+    if (!chatListEl) return;
+    chatListEl.innerHTML = "";
     chatNodeMap.clear();
     emptyStateEl = null;
 
@@ -2792,7 +2799,7 @@
       chatNodeMap.set(msg.id, node);
       frag.appendChild(node);
     }
-    chatStreamEl.appendChild(frag);
+    chatListEl.appendChild(frag);
     syncTypingBubbleNode();
 
     if (scrollToBottom) {
@@ -3368,7 +3375,7 @@
 
   function forcePinChatBottom() {
     if (!chatStreamEl || chatMaskOn) return;
-    chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+    chatStreamEl.scrollTop = 0;
     hideScrollBottomPill();
   }
 
@@ -3462,14 +3469,17 @@
     renderChatStream(true);
   }
 
+  const MASK_OPTS_STORAGE_KEY = "voicelite_mask_opts_v2";
+
   function saveMaskOpts() {
     try {
-      localStorage.setItem("voicelite_mask_opts", JSON.stringify(maskOpts));
+      localStorage.setItem(MASK_OPTS_STORAGE_KEY, JSON.stringify(maskOpts));
     } catch (_) {}
   }
 
   function syncMaskOptsUI() {
     if (optAutoRemask) optAutoRemask.checked = Boolean(maskOpts.autoRemask);
+    if (optAutoRemaskMain) optAutoRemaskMain.checked = Boolean(maskOpts.autoRemask);
     if (optMaskSeen) optMaskSeen.checked = Boolean(maskOpts.maskSeen);
   }
 
@@ -3489,11 +3499,16 @@
       if (e.target === maskSettingsSheet) toggleMaskSettingsSheet(false);
     });
   }
+  const handleAutoRemaskToggle = (checked) => {
+    maskOpts.autoRemask = Boolean(checked);
+    syncMaskOptsUI();
+    saveMaskOpts();
+  };
   if (optAutoRemask) {
-    optAutoRemask.addEventListener("change", () => {
-      maskOpts.autoRemask = optAutoRemask.checked;
-      saveMaskOpts();
-    });
+    optAutoRemask.addEventListener("change", () => handleAutoRemaskToggle(optAutoRemask.checked));
+  }
+  if (optAutoRemaskMain) {
+    optAutoRemaskMain.addEventListener("change", () => handleAutoRemaskToggle(optAutoRemaskMain.checked));
   }
   if (optMaskSeen) {
     optMaskSeen.addEventListener("change", () => {
@@ -3806,10 +3821,12 @@
     } catch (_) {}
 
     try {
-      const savedMask = JSON.parse(localStorage.getItem("voicelite_mask_opts") || "null");
+      const savedMask = JSON.parse(localStorage.getItem(MASK_OPTS_STORAGE_KEY) || "null");
       if (savedMask && typeof savedMask === "object") {
         maskOpts.autoRemask = Boolean(savedMask.autoRemask);
         maskOpts.maskSeen = Boolean(savedMask.maskSeen);
+      } else {
+        maskOpts.autoRemask = false;
       }
     } catch (_) {}
     syncMaskOptsUI();
@@ -3846,8 +3863,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v45 · TURN"
-          : "Sẵn sàng · v45 · STUN";
+          ? "Sẵn sàng · v46 · TURN"
+          : "Sẵn sàng · v46 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

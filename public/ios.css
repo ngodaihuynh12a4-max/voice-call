@@ -10,7 +10,7 @@
   --text-3: #636366;
   --green: #30d158;
   --red: #ff3b30;
-  --blue: #0a84ff;
+  --blue: #ff3b82;
   --amber: #ffd60a;
 }
 
@@ -793,10 +793,27 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   padding-bottom: 2px;
 }
 
-/* Messenger / iMessage bottom-anchored message flow in Normal Mode (scrolls smoothly upward for older messages) */
-.chat-screen:not(.is-ai-mask) .chat-stream::before {
-  content: "";
-  flex: 1 0 0px;
+/* Native Messenger / Telegram column-reverse bottom anchoring in Normal Mode:
+   scrollTop = 0 is ALWAYS the bottom (newest message), so iOS & Android keyboard open NEVER pushes messages up! */
+.chat-screen:not(.is-ai-mask) .chat-stream {
+  flex-direction: column-reverse;
+}
+
+.chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 0;
+}
+
+.chat-list:has(.chat-empty-state),
+.chat-list:has(.gemini-welcome) {
+  margin: auto 0;
+}
+
+.chat-screen.is-ai-mask .chat-list {
+  gap: 20px;
 }
 
 /* Luxury Dark iOS Workspace Header (Normal Mode ONLY - AI Mask stays pure Gemini) */
@@ -1006,7 +1023,7 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .sheet-text-input:focus {
-  border-color: rgba(10, 132, 255, 0.7);
+  border-color: rgba(255, 59, 130, 0.7);
 }
 
 .sheet-session-row {
@@ -1040,8 +1057,8 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .sheet-session-btn.is-disconnected {
-  background: rgba(10, 132, 255, 0.22);
-  color: #64b5ff;
+  background: rgba(255, 59, 130, 0.22);
+  color: #ff7ab0;
 }
 
 .chat-img-pending {
@@ -1250,7 +1267,7 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 
 .c-msg.is-me {
   border-radius: 20px 20px 6px 20px;
-  background: linear-gradient(180deg, #1b8dff 0%, #0a84ff 100%);
+  background: linear-gradient(180deg, #ff5c97 0%, #ff2d78 100%);
   border-color: transparent;
   color: #ffffff;
   align-self: flex-end;
@@ -1557,7 +1574,7 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .chat-composer-input:focus {
-  border-color: rgba(10, 132, 255, 0.55);
+  border-color: rgba(255, 59, 130, 0.58);
   background: #1c1c1e;
 }
 
@@ -1578,7 +1595,7 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .chat-composer-send.has-text {
-  background: #0a84ff;
+  background: #ff2d78;
   color: #ffffff;
 }
 
