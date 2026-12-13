@@ -1876,6 +1876,21 @@ body.theme-pink .chat-composer-send.has-text {
   color: #ffffff;
 }
 
+.chat-composer-send.is-heart {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e5ea;
+}
+
+body.theme-pink .chat-composer-send.is-heart {
+  background: rgba(255, 45, 120, 0.16);
+  color: #ff4789;
+}
+
+.chat-screen.is-ai-mask .chat-composer-send.is-heart {
+  background: transparent;
+  color: #e3e3e3;
+}
+
 .chat-composer-send:active {
   transform: scale(0.9);
 }

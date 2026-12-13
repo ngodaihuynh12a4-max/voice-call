@@ -68,6 +68,7 @@
   const chatFileInput = $("chat-file-input");
   const chatSendBtn = $("chat-send-btn");
   const chatSendSvg = $("chat-send-svg");
+  const chatHeartSvg = $("chat-heart-svg");
   const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
   const chatListEl = $("chat-list") || chatStreamEl;
@@ -3733,10 +3734,14 @@
     if (!chatSendSvg || !geminiMicSvg) return;
     const hasText = Boolean(chatInput && chatInput.value.trim());
     const showMic = chatMaskOn && !hasText;
+    const showHeart = !chatMaskOn && !hasText;
     geminiMicSvg.classList.toggle("hidden", !showMic);
-    chatSendSvg.classList.toggle("hidden", showMic);
+    if (chatHeartSvg) chatHeartSvg.classList.toggle("hidden", !showHeart);
+    chatSendSvg.classList.toggle("hidden", showMic || showHeart);
     if (chatSendBtn) {
       chatSendBtn.classList.toggle("has-text", hasText && !chatMaskOn);
+      chatSendBtn.classList.toggle("is-heart", showHeart);
+      chatSendBtn.setAttribute("aria-label", showHeart ? "Gửi tin nhắn nhanh" : "Gửi");
     }
   }
 
@@ -4008,12 +4013,21 @@
     }
   }
 
+  let lastQuickHeartAt = 0;
+
   if (chatComposer) {
     chatComposer.addEventListener("submit", (e) => {
       e.preventDefault();
       if (!inCall || !chatInput) return;
-      const text = chatInput.value.trim().slice(0, 500);
-      if (!text) return;
+      let text = chatInput.value.trim().slice(0, 500);
+      if (!text) {
+        if (chatMaskOn) return;
+        const now = Date.now();
+        if (now - lastQuickHeartAt < 1200) return;
+        lastQuickHeartAt = now;
+        const senderLabel = (myName || "mình").trim();
+        text = `thúi ơi đợi ${senderLabel} xíu nha thúi , có gì thúi nghe qua loa nha.`;
+      }
       const msgId = generatePeerId();
       const activeReply = !chatMaskOn && replyTarget ? { ...replyTarget } : null;
       if (signaling && typeof signaling.sendChat === "function") {
@@ -4291,8 +4305,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v50 · TURN"
-          : "Sẵn sàng · v50 · STUN";
+          ? "Sẵn sàng · v51 · TURN"
+          : "Sẵn sàng · v51 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
