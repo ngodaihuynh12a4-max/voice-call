@@ -10,8 +10,12 @@
   --text-3: #636366;
   --green: #30d158;
   --red: #ff3b30;
-  --blue: #ff3b82;
+  --blue: #d1d1d6;
   --amber: #ffd60a;
+}
+
+body.theme-pink {
+  --blue: #ff3b82;
 }
 
 * {
@@ -1027,6 +1031,10 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .sheet-text-input:focus {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+body.theme-pink .sheet-text-input:focus {
   border-color: rgba(255, 59, 130, 0.7);
 }
 
@@ -1061,6 +1069,11 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .sheet-session-btn.is-disconnected {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f5f5f7;
+}
+
+body.theme-pink .sheet-session-btn.is-disconnected {
   background: rgba(255, 59, 130, 0.22);
   color: #ff7ab0;
 }
@@ -1259,8 +1272,8 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   max-width: 82%;
   padding: 10px 14px;
   border-radius: 20px 20px 20px 6px;
-  background: #1c1c1e;
-  border: 0.5px solid rgba(255, 255, 255, 0.06);
+  background: #161618;
+  border: 0.5px solid rgba(255, 255, 255, 0.08);
   color: #f5f5f7;
   font-size: 0.94rem;
   line-height: 1.42;
@@ -1270,7 +1283,17 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  transition: transform 0.14s ease, filter 0.25s ease;
+  transition: transform 0.14s ease, filter 0.25s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+body.theme-pink .c-msg:not(.is-me):not(.is-recalled) {
+  background: linear-gradient(180deg, #4b1a30 0%, #381223 100%);
+  border-color: rgba(255, 92, 151, 0.34);
+  color: #fff2f7;
+}
+
+body.theme-pink .c-msg:not(.is-me):not(.is-recalled) .c-msg-meta {
+  color: #ffa3c6;
 }
 
 .c-msg.is-recalled {
@@ -1372,8 +1395,12 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   width: 3px;
   height: 30px;
   border-radius: 999px;
-  background: #ff2d78;
+  background: #8e8e93;
   flex-shrink: 0;
+}
+
+body.theme-pink .reply-bar-accent {
+  background: #ff2d78;
 }
 
 .reply-bar-body {
@@ -1384,6 +1411,10 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 .reply-bar-title {
   font-size: 0.74rem;
   font-weight: 600;
+  color: #d1d1d6;
+}
+
+body.theme-pink .reply-bar-title {
   color: #ff6ba6;
 }
 
@@ -1499,10 +1530,15 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 
 .c-msg.is-me {
   border-radius: 20px 20px 6px 20px;
-  background: linear-gradient(180deg, #ff5c97 0%, #ff2d78 100%);
-  border-color: transparent;
+  background: #2c2c2e;
+  border-color: rgba(255, 255, 255, 0.12);
   color: #ffffff;
   align-self: flex-end;
+}
+
+body.theme-pink .c-msg.is-me:not(.is-recalled) {
+  background: linear-gradient(180deg, #ff5c97 0%, #ff2d78 100%);
+  border-color: transparent;
 }
 
 .c-msg-meta {
@@ -1806,8 +1842,12 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .chat-composer-input:focus {
-  border-color: rgba(255, 59, 130, 0.58);
+  border-color: rgba(255, 255, 255, 0.32);
   background: #1c1c1e;
+}
+
+body.theme-pink .chat-composer-input:focus {
+  border-color: rgba(255, 59, 130, 0.58);
 }
 
 .chat-composer-input::placeholder {
@@ -1827,6 +1867,11 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .chat-composer-send.has-text {
+  background: #f5f5f7;
+  color: #000000;
+}
+
+body.theme-pink .chat-composer-send.has-text {
   background: #ff2d78;
   color: #ffffff;
 }

@@ -93,6 +93,7 @@
   const closeMaskSettingsBtn = $("close-mask-settings-btn");
   const optAutoRemask = $("opt-auto-remask");
   const optAutoRemaskMain = $("opt-auto-remask-main");
+  const optPinkTheme = $("opt-pink-theme");
   const optMaskSeen = $("opt-mask-seen");
   const imgLightbox = $("img-lightbox");
   const imgLightboxImg = $("img-lightbox-img");
@@ -3860,6 +3861,24 @@
     renderChatStream(true);
   }
 
+  const PINK_THEME_STORAGE_KEY = "voicelite_pink_theme";
+  let pinkThemeEnabled = true;
+
+  function applyPinkTheme(on) {
+    pinkThemeEnabled = Boolean(on);
+    document.body.classList.toggle("theme-pink", pinkThemeEnabled);
+    if (optPinkTheme) optPinkTheme.checked = pinkThemeEnabled;
+  }
+
+  if (optPinkTheme) {
+    optPinkTheme.addEventListener("change", () => {
+      applyPinkTheme(optPinkTheme.checked);
+      try {
+        localStorage.setItem(PINK_THEME_STORAGE_KEY, pinkThemeEnabled ? "1" : "0");
+      } catch (_) {}
+    });
+  }
+
   const MASK_OPTS_STORAGE_KEY = "voicelite_mask_opts_v2";
 
   function saveMaskOpts() {
@@ -4223,6 +4242,13 @@
     } catch (_) {}
 
     try {
+      const savedPink = localStorage.getItem(PINK_THEME_STORAGE_KEY);
+      applyPinkTheme(savedPink !== "0");
+    } catch (_) {
+      applyPinkTheme(true);
+    }
+
+    try {
       const savedMask = JSON.parse(localStorage.getItem(MASK_OPTS_STORAGE_KEY) || "null");
       if (savedMask && typeof savedMask === "object") {
         maskOpts.autoRemask = Boolean(savedMask.autoRemask);
@@ -4265,8 +4291,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v49 · TURN"
-          : "Sẵn sàng · v49 · STUN";
+          ? "Sẵn sàng · v50 · TURN"
+          : "Sẵn sàng · v50 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
