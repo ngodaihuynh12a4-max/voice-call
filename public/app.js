@@ -71,6 +71,15 @@
   const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
   const chatListEl = $("chat-list") || chatStreamEl;
+  const replyBarEl = $("reply-bar");
+  const replyBarTitle = $("reply-bar-title");
+  const replyBarPreview = $("reply-bar-preview");
+  const replyBarClose = $("reply-bar-close");
+  const msgActionModal = $("msg-action-modal");
+  const msgReactBar = $("msg-react-bar");
+  const msgActReply = $("msg-act-reply");
+  const msgActCopy = $("msg-act-copy");
+  const msgActRecall = $("msg-act-recall");
   const chatComposer = $("chat-composer");
   const chatInput = $("chat-input");
   const speakerConfirmModal = $("speaker-confirm-modal");
@@ -1715,11 +1724,26 @@
             if (typeof handlers.onChat === "function") {
               handlers.onChat(
                 payload.from,
-                payload.name || "Người kia",
+                payload.name || "Thành viên",
                 String(payload.text),
                 payload.msgId || "",
-                payload.deviceId || ""
+                payload.deviceId || "",
+                payload.replyTo || null
               );
+            }
+          })
+          .on("broadcast", { event: "chat_react" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
+            if (!payload || !payload.from || payload.from === localPeerId || !payload.msgId) return;
+            if (typeof handlers.onChatReact === "function") {
+              handlers.onChatReact(payload.msgId, payload.deviceId || payload.from, String(payload.emoji || ""));
+            }
+          })
+          .on("broadcast", { event: "chat_recall" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
+            if (!payload || !payload.from || payload.from === localPeerId || !payload.msgId) return;
+            if (typeof handlers.onChatRecall === "function") {
+              handlers.onChatRecall(payload.msgId, payload.deviceId || "");
             }
           })
           .on("broadcast", { event: "chat_img" }, ({ payload }) => {
@@ -1871,7 +1895,7 @@
           payload: { from: localPeerId, muted: currentMuted },
         });
       },
-      sendChat(text, senderName, msgId) {
+      sendChat(text, senderName, msgId, replyTo = null) {
         if (!channel || !isSubscribed) return false;
         channel.send({
           type: "broadcast",
@@ -1879,9 +1903,37 @@
           payload: {
             from: localPeerId,
             deviceId: localDeviceId,
-            name: senderName || "Khách",
+            name: senderName || "Thành viên",
             text,
             msgId: msgId || "",
+            replyTo: replyTo || null,
+          },
+        });
+        return true;
+      },
+      sendChatReact(msgId, emoji) {
+        if (!channel || !isSubscribed || !msgId) return false;
+        channel.send({
+          type: "broadcast",
+          event: "chat_react",
+          payload: {
+            from: localPeerId,
+            deviceId: localDeviceId,
+            msgId,
+            emoji: emoji || "",
+          },
+        });
+        return true;
+      },
+      sendChatRecall(msgId) {
+        if (!channel || !isSubscribed || !msgId) return false;
+        channel.send({
+          type: "broadcast",
+          event: "chat_recall",
+          payload: {
+            from: localPeerId,
+            deviceId: localDeviceId,
+            msgId,
           },
         });
         return true;
@@ -2134,12 +2186,13 @@
       onSignal(fromId, payload) {
         handleIncomingSignal(fromId, payload);
       },
-      onChat(fromId, senderName, text, remoteId, senderDeviceId) {
+      onChat(fromId, senderName, text, remoteId, senderDeviceId, replyTo) {
         const peer = peers.get(fromId);
         const displayName = (peer && peer.name) || senderName || "Thành viên";
         clearRemoteTyping();
         const msg = addChatMessage(displayName, text, false, "", remoteId, {
           senderDeviceId: senderDeviceId || "",
+          replyTo: replyTo || null,
         });
         if (chatOpen && !chatMaskOn && !document.hidden) {
           markRemoteMessageSeen(msg);
@@ -2147,6 +2200,12 @@
         if (document.hidden) {
           showAndroidBackgroundNotification(displayName, text);
         }
+      },
+      onChatReact(msgId, actorDeviceId, emoji) {
+        handleRemoteReaction(msgId, actorDeviceId, emoji);
+      },
+      onChatRecall(msgId, actorDeviceId) {
+        handleRemoteRecall(msgId, actorDeviceId);
       },
       onChatImageChunk(payload) {
         handleIncomingChatImageChunk(payload);
@@ -2538,6 +2597,266 @@
     chatListEl.appendChild(emptyStateEl);
   }
 
+  // Safe clickable URL renderer (zero innerHTML -> 100% XSS safe)
+  const URL_TOKEN_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+\.[^\s<>"']+)/gi;
+
+  function appendRichText(container, text) {
+    const str = String(text || "");
+    if (!str) return;
+    let lastIdx = 0;
+    URL_TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = URL_TOKEN_RE.exec(str)) !== null) {
+      if (m.index > lastIdx) {
+        container.appendChild(document.createTextNode(str.slice(lastIdx, m.index)));
+      }
+      let rawUrl = m[0];
+      let trailing = "";
+      while (/[.,!?;:)\]]$/.test(rawUrl)) {
+        trailing = rawUrl.slice(-1) + trailing;
+        rawUrl = rawUrl.slice(0, -1);
+      }
+      if (rawUrl) {
+        const href = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+        const a = document.createElement("a");
+        a.className = "c-msg-link";
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = rawUrl;
+        a.addEventListener("click", (e) => e.stopPropagation());
+        container.appendChild(a);
+      }
+      if (trailing) {
+        container.appendChild(document.createTextNode(trailing));
+      }
+      lastIdx = m.index + m[0].length;
+    }
+    if (lastIdx < str.length) {
+      container.appendChild(document.createTextNode(str.slice(lastIdx)));
+    }
+  }
+
+  // Messenger / iMessage interactions: Reply, Reactions, Copy, 2-way Recall (Normal Mode ONLY)
+  let replyTarget = null; // { remoteId, senderName, preview }
+  let actionModalMsg = null;
+
+  function setReplyTarget(msg) {
+    if (!msg || msg.recalled) return;
+    const preview = msg.realText
+      ? msg.realText.slice(0, 80)
+      : msg.imageUrl || msg.pendingImage
+      ? "Hình ảnh"
+      : "";
+    replyTarget = {
+      remoteId: msg.remoteId,
+      senderName: msg.isMe ? "Bạn" : (msg.senderName || "Thành viên"),
+      preview,
+    };
+    if (replyBarTitle) replyBarTitle.textContent = `Đang trả lời ${replyTarget.senderName}`;
+    if (replyBarPreview) replyBarPreview.textContent = replyTarget.preview || "Tin nhắn";
+    if (replyBarEl) replyBarEl.classList.remove("hidden");
+    if (chatInput && !chatMaskOn) {
+      try { chatInput.focus(); } catch (_) {}
+    }
+  }
+
+  function clearReplyTarget() {
+    replyTarget = null;
+    if (replyBarEl) replyBarEl.classList.add("hidden");
+  }
+
+  if (replyBarClose) replyBarClose.addEventListener("click", clearReplyTarget);
+
+  function closeMsgActionModal() {
+    actionModalMsg = null;
+    if (msgActionModal) msgActionModal.classList.add("hidden");
+  }
+
+  function openMsgActionModal(msg) {
+    if (!msg || msg.recalled || chatMaskOn || !msgActionModal) return;
+    actionModalMsg = msg;
+    const myCurrentEmoji = (msg.reactions && msg.reactions[localDeviceId]) || "";
+    if (msgReactBar) {
+      for (const btn of msgReactBar.querySelectorAll(".msg-react-opt")) {
+        btn.classList.toggle("is-picked", btn.dataset.emoji === myCurrentEmoji);
+      }
+    }
+    if (msgActCopy) msgActCopy.classList.toggle("hidden", !msg.realText);
+    if (msgActRecall) msgActRecall.classList.toggle("hidden", !msg.isMe);
+    msgActionModal.classList.remove("hidden");
+    if (isAndroid && typeof navigator.vibrate === "function") {
+      try { navigator.vibrate(18); } catch (_) {}
+    }
+  }
+
+  function toggleMessageReaction(msg, emoji) {
+    if (!msg || msg.recalled || !emoji) return;
+    if (!msg.reactions || typeof msg.reactions !== "object") msg.reactions = {};
+    const nextEmoji = msg.reactions[localDeviceId] === emoji ? "" : emoji;
+    if (nextEmoji) {
+      msg.reactions[localDeviceId] = nextEmoji;
+    } else {
+      delete msg.reactions[localDeviceId];
+    }
+    updateChatMessageNode(msg);
+    if (signaling && typeof signaling.sendChatReact === "function") {
+      signaling.sendChatReact(msg.remoteId, nextEmoji);
+    }
+  }
+
+  function handleRemoteReaction(msgId, actorDeviceId, emoji) {
+    const msg = chatHistory.find((m) => m.remoteId === msgId);
+    if (!msg || msg.recalled) return;
+    if (!msg.reactions || typeof msg.reactions !== "object") msg.reactions = {};
+    if (emoji) {
+      msg.reactions[actorDeviceId] = emoji;
+    } else {
+      delete msg.reactions[actorDeviceId];
+    }
+    updateChatMessageNode(msg);
+  }
+
+  function recallLocalMessage(msg) {
+    if (!msg || !msg.isMe || msg.recalled) return;
+    msg.recalled = true;
+    msg.realText = "";
+    msg.imageUrl = "";
+    msg.pendingImage = false;
+    msg.reactions = {};
+    if (replyTarget && replyTarget.remoteId === msg.remoteId) clearReplyTarget();
+    updateChatMessageNode(msg);
+    if (signaling && typeof signaling.sendChatRecall === "function") {
+      signaling.sendChatRecall(msg.remoteId);
+    }
+  }
+
+  function handleRemoteRecall(msgId, actorDeviceId) {
+    const msg = chatHistory.find((m) => m.remoteId === msgId);
+    if (!msg || msg.recalled) return;
+    if (msg.senderDeviceId && actorDeviceId && msg.senderDeviceId !== actorDeviceId) return;
+    msg.recalled = true;
+    msg.realText = "";
+    msg.imageUrl = "";
+    msg.pendingImage = false;
+    msg.reactions = {};
+    if (replyTarget && replyTarget.remoteId === msg.remoteId) clearReplyTarget();
+    updateChatMessageNode(msg);
+  }
+
+  function jumpToQuotedMessage(remoteId) {
+    if (!remoteId) return;
+    const target = chatHistory.find((m) => m.remoteId === remoteId);
+    if (!target) return;
+    const el = chatNodeMap.get(target.id);
+    if (!el) return;
+    try {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (_) {}
+    el.classList.add("is-highlight");
+    setTimeout(() => el.classList.remove("is-highlight"), 900);
+  }
+
+  function attachNormalBubbleGestures(bubble, msg) {
+    if (msg.recalled) return;
+    let pressTimer = null;
+    let startX = 0;
+    let startY = 0;
+    let longPressed = false;
+    let lastTapAt = 0;
+
+    const cancelPress = () => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+
+    bubble.addEventListener("pointerdown", (e) => {
+      if (e.button === 2) return;
+      if (e.target && e.target.closest("a, img, .c-reply-quote")) return;
+      longPressed = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      cancelPress();
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        longPressed = true;
+        openMsgActionModal(msg);
+      }, 380);
+    });
+
+    bubble.addEventListener("pointermove", (e) => {
+      if (!pressTimer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+        cancelPress();
+      }
+    });
+
+    bubble.addEventListener("pointerup", (e) => {
+      cancelPress();
+      if (e.target && e.target.closest("a, img, .c-reply-quote")) return;
+      if (longPressed) return;
+      const now = Date.now();
+      if (now - lastTapAt < 290) {
+        lastTapAt = 0;
+        toggleMessageReaction(msg, "❤️");
+      } else {
+        lastTapAt = now;
+      }
+    });
+
+    bubble.addEventListener("pointercancel", cancelPress);
+    bubble.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      cancelPress();
+      openMsgActionModal(msg);
+    });
+  }
+
+  if (msgActionModal) {
+    msgActionModal.addEventListener("click", (e) => {
+      if (e.target === msgActionModal) closeMsgActionModal();
+    });
+  }
+  if (msgReactBar) {
+    msgReactBar.addEventListener("click", (e) => {
+      const btn = e.target.closest(".msg-react-opt");
+      if (!btn || !actionModalMsg) return;
+      const target = actionModalMsg;
+      const emoji = btn.dataset.emoji || "";
+      closeMsgActionModal();
+      toggleMessageReaction(target, emoji);
+    });
+  }
+  if (msgActReply) {
+    msgActReply.addEventListener("click", () => {
+      const target = actionModalMsg;
+      closeMsgActionModal();
+      if (target) setReplyTarget(target);
+    });
+  }
+  if (msgActCopy) {
+    msgActCopy.addEventListener("click", async () => {
+      const target = actionModalMsg;
+      closeMsgActionModal();
+      if (!target || !target.realText) return;
+      try {
+        await navigator.clipboard.writeText(target.realText);
+        showToast("Đã sao chép");
+      } catch (_) {
+        showToast("Không sao chép được");
+      }
+    });
+  }
+  if (msgActRecall) {
+    msgActRecall.addEventListener("click", () => {
+      const target = actionModalMsg;
+      closeMsgActionModal();
+      if (target) recallLocalMessage(target);
+    });
+  }
+
   function buildChatMessageNode(msg, animate = false) {
     if (chatMaskOn) {
       const turn = document.createElement("div");
@@ -2651,36 +2970,79 @@
     }
 
     const wrap = document.createElement("div");
-    wrap.className = `c-msg-wrap${animate ? " is-entering" : ""}`;
+    wrap.className = `c-msg-wrap${msg.isMe ? " is-me-wrap" : ""}${animate ? " is-entering" : ""}`;
     const bubble = document.createElement("div");
-    bubble.className = `c-msg${msg.isMe ? " is-me" : ""}`;
+    bubble.className = `c-msg${msg.isMe ? " is-me" : ""}${msg.recalled ? " is-recalled" : ""}`;
     const meta = document.createElement("div");
     meta.className = "c-msg-meta";
     meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}`;
     bubble.appendChild(meta);
-    if (msg.realText) {
+
+    if (msg.recalled) {
       const body = document.createElement("div");
-      body.textContent = msg.realText;
+      body.textContent = "Tin nhắn đã được thu hồi";
       bubble.appendChild(body);
+    } else {
+      if (msg.replyTo && (msg.replyTo.preview || msg.replyTo.senderName)) {
+        const quote = document.createElement("div");
+        quote.className = "c-reply-quote";
+        const qName = document.createElement("div");
+        qName.className = "c-reply-quote-name";
+        qName.textContent = msg.replyTo.senderName || "Thành viên";
+        const qText = document.createElement("div");
+        qText.className = "c-reply-quote-text";
+        qText.textContent = msg.replyTo.preview || "Tin nhắn";
+        quote.append(qName, qText);
+        quote.addEventListener("click", (e) => {
+          e.stopPropagation();
+          jumpToQuotedMessage(msg.replyTo.remoteId);
+        });
+        bubble.appendChild(quote);
+      }
+      if (msg.realText) {
+        const body = document.createElement("div");
+        appendRichText(body, msg.realText);
+        bubble.appendChild(body);
+      }
+      if (msg.imageUrl) {
+        const img = document.createElement("img");
+        img.className = "chat-img-thumb";
+        img.src = msg.imageUrl;
+        img.alt = "Ảnh";
+        img.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openImageLightbox(msg.imageUrl);
+        });
+        bubble.appendChild(img);
+      } else if (msg.pendingImage) {
+        const pending = document.createElement("div");
+        pending.className = "chat-img-pending";
+        pending.textContent = "Đang tải lại ảnh...";
+        bubble.appendChild(pending);
+      }
+      attachNormalBubbleGestures(bubble, msg);
     }
-    if (msg.imageUrl) {
-      const img = document.createElement("img");
-      img.className = "chat-img-thumb";
-      img.src = msg.imageUrl;
-      img.alt = "Ảnh";
-      img.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openImageLightbox(msg.imageUrl);
-      });
-      bubble.appendChild(img);
-    } else if (msg.pendingImage) {
-      const pending = document.createElement("div");
-      pending.className = "chat-img-pending";
-      pending.textContent = "Đang tải lại ảnh...";
-      bubble.appendChild(pending);
-    }
+
     wrap.appendChild(bubble);
-    if (msg.isMe && msg.seen) {
+
+    const reactValues = !msg.recalled && msg.reactions ? Object.values(msg.reactions).filter(Boolean) : [];
+    if (reactValues.length > 0) {
+      const unique = Array.from(new Set(reactValues));
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "c-react-pill";
+      pill.textContent =
+        reactValues.length > 1 && unique.length === 1
+          ? `${unique[0]} ${reactValues.length}`
+          : unique.join("");
+      pill.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMsgActionModal(msg);
+      });
+      wrap.appendChild(pill);
+    }
+
+    if (msg.isMe && msg.seen && !msg.recalled) {
       const seenBelow = document.createElement("div");
       seenBelow.className = "c-seen-below";
       seenBelow.textContent = "Đã xem";
@@ -2831,6 +3193,9 @@
       realText: realText || "",
       imageUrl: imageUrl || "",
       pendingImage: Boolean(opts.pendingImage && !imageUrl),
+      replyTo: opts.replyTo || null,
+      reactions: opts.reactions && typeof opts.reactions === "object" ? { ...opts.reactions } : {},
+      recalled: Boolean(opts.recalled),
       fakeText: pickFakeText(isMe),
       timeStr: opts.timeStr || `${hh}:${mm}`,
       createdAt: Number(opts.createdAt) || Date.now(),
@@ -2978,13 +3343,16 @@
 
     const payloadItems = missing.map((m) => ({
       remoteId: m.remoteId,
-      senderName: m.senderName || "Người kia",
+      senderName: m.senderName || "Thành viên",
       senderDeviceId: m.senderDeviceId || "",
-      realText: m.realText || "",
+      realText: m.recalled ? "" : (m.realText || ""),
       timeStr: m.timeStr || "",
       createdAt: m.createdAt || 0,
-      hasImage: Boolean(m.imageUrl && recentImageIds.has(m.remoteId)),
-      staleImage: Boolean(m.imageUrl && !recentImageIds.has(m.remoteId)),
+      hasImage: Boolean(!m.recalled && m.imageUrl && recentImageIds.has(m.remoteId)),
+      staleImage: Boolean(!m.recalled && m.imageUrl && !recentImageIds.has(m.remoteId)),
+      replyTo: m.replyTo || null,
+      reactions: m.reactions && typeof m.reactions === "object" ? m.reactions : {},
+      recalled: Boolean(m.recalled),
       seen: Boolean(m.seen),
     }));
 
@@ -3018,6 +3386,9 @@
           timeStr: item.timeStr || "",
           createdAt: item.createdAt || Date.now(),
           pendingImage: Boolean(item.hasImage),
+          replyTo: item.replyTo || null,
+          reactions: item.reactions && typeof item.reactions === "object" ? item.reactions : {},
+          recalled: Boolean(item.recalled),
           seen: Boolean(item.seen),
           sentSeen: !isMe,
           skipRender: true,
@@ -3467,7 +3838,11 @@
 
   function setChatMask(on) {
     chatMaskOn = Boolean(on);
-    if (chatMaskOn) clearTempUnmaskTimer();
+    if (chatMaskOn) {
+      clearTempUnmaskTimer();
+      closeMsgActionModal();
+      clearReplyTarget();
+    }
     clearAllChatTimers();
     if (chatView) chatView.classList.toggle("is-ai-mask", chatMaskOn);
     document.body.classList.toggle("is-chat-ai", chatOpen && chatMaskOn);
@@ -3545,6 +3920,8 @@
     chatOpen = true;
     chatMaskOn = false;
     toggleMaskSettingsSheet(false);
+    closeMsgActionModal();
+    clearReplyTarget();
     closeImageLightbox();
     closeCamPopup();
     clearTempUnmaskTimer();
@@ -3619,8 +3996,9 @@
       const text = chatInput.value.trim().slice(0, 500);
       if (!text) return;
       const msgId = generatePeerId();
+      const activeReply = !chatMaskOn && replyTarget ? { ...replyTarget } : null;
       if (signaling && typeof signaling.sendChat === "function") {
-        const ok = signaling.sendChat(text, myName, msgId);
+        const ok = signaling.sendChat(text, myName, msgId, activeReply);
         if (!ok) {
           if (!chatMaskOn) showToast("Đang kết nối lại, thử gửi sau vài giây");
           return;
@@ -3631,8 +4009,9 @@
         }
       }
       chatInput.value = "";
+      clearReplyTarget();
       syncComposerIcons();
-      addChatMessage(myName, text, true, "", msgId);
+      addChatMessage(myName, text, true, "", msgId, { replyTo: activeReply });
     });
   }
 
@@ -3886,8 +4265,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v48 · TURN"
-          : "Sẵn sàng · v48 · STUN";
+          ? "Sẵn sàng · v49 · TURN"
+          : "Sẵn sàng · v49 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
