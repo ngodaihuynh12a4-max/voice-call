@@ -745,34 +745,58 @@ body.is-chat-ai .mask-trigger {
   color: #f1f3f4;
 }
 
-/* Android-only normal chat keyboard layout: tracks visualViewport height so soft keyboard never covers composer/messages */
-body.android-chat-normal {
+/* Mobile (iOS Safari + Android Chrome) normal chat Messenger-style keyboard layout:
+   Header pinned at top, composer pinned above keyboard, messages anchored right above composer (AI Mask untouched) */
+body.mobile-chat-normal {
   overflow: hidden;
-  height: var(--vvh, 100dvh);
-  min-height: var(--vvh, 100dvh);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
 }
 
-body.android-chat-normal .app {
+body.mobile-chat-normal .app {
   position: fixed;
   left: 0;
   right: 0;
   top: var(--vvt, 0px);
   height: var(--vvh, 100dvh);
   min-height: 0;
-  padding: calc(10px + env(safe-area-inset-top)) 16px calc(10px + env(safe-area-inset-bottom));
+  padding: calc(8px + env(safe-area-inset-top)) 16px calc(8px + env(safe-area-inset-bottom));
   overflow: hidden;
 }
 
-body.android-chat-normal .chat-screen:not(.is-ai-mask) {
+body.mobile-chat-normal.kb-open .app {
+  padding-bottom: 8px;
+}
+
+body.mobile-chat-normal .mask-trigger {
+  top: calc(var(--vvt, 0px) + 4px + env(safe-area-inset-top));
+}
+
+body.mobile-chat-normal .chat-screen:not(.is-ai-mask) {
   height: 100%;
   flex: 1;
   min-height: 0;
 }
 
-body.android-chat-normal .chat-screen:not(.is-ai-mask) .ws-top,
-body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-top {
+body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .ws-top,
+body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-top {
   margin-top: 2px;
   flex-shrink: 0;
+}
+
+body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
+  flex-shrink: 0;
+  padding-top: 8px;
+  padding-bottom: 2px;
+}
+
+/* Messenger / iMessage bottom-anchored message flow in Normal Mode (scrolls smoothly upward for older messages) */
+.chat-screen:not(.is-ai-mask) .chat-stream::before {
+  content: "";
+  flex: 1 0 0px;
 }
 
 /* Luxury Dark iOS Workspace Header (Normal Mode ONLY - AI Mask stays pure Gemini) */
@@ -1018,12 +1042,6 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-top {
 .sheet-session-btn.is-disconnected {
   background: rgba(10, 132, 255, 0.22);
   color: #64b5ff;
-}
-
-body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
-  flex-shrink: 0;
-  padding-top: 8px;
-  padding-bottom: 2px;
 }
 
 .chat-img-pending {

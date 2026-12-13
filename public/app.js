@@ -3354,12 +3354,12 @@
     }
   }
 
-  // Android-only Normal Chat keyboard viewport sync (leaves AI Mask & iOS Safari completely untouched)
+  // Mobile (iOS Safari + Android Chrome) Normal Chat Messenger-style viewport sync (AI Mask stays untouched)
   function syncAndroidNormalChatViewport(scrollBottom = false) {
-    if (!isAndroid) return;
-    const active = Boolean(inCall && chatOpen && !chatMaskOn);
+    if (!isMobile) return;
+    const active = Boolean(chatOpen && !chatMaskOn);
     if (!active) {
-      document.body.classList.remove("android-chat-normal");
+      document.body.classList.remove("mobile-chat-normal", "kb-open");
       document.documentElement.style.removeProperty("--vvh");
       document.documentElement.style.removeProperty("--vvt");
       return;
@@ -3367,10 +3367,12 @@
     const vv = window.visualViewport;
     const h = Math.max(200, Math.round(vv ? vv.height : window.innerHeight));
     const top = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
+    const kbOpen = Boolean(vv && window.innerHeight - vv.height > 120);
     document.documentElement.style.setProperty("--vvh", `${h}px`);
     document.documentElement.style.setProperty("--vvt", `${top}px`);
-    document.body.classList.add("android-chat-normal");
-    if (window.scrollY !== 0) {
+    document.body.classList.add("mobile-chat-normal");
+    document.body.classList.toggle("kb-open", kbOpen);
+    if (isAndroid && window.scrollY !== 0) {
       window.scrollTo(0, 0);
     }
     if (scrollBottom && chatStreamEl) {
@@ -3381,7 +3383,7 @@
     }
   }
 
-  if (isAndroid) {
+  if (isMobile) {
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", () => syncAndroidNormalChatViewport(true));
       window.visualViewport.addEventListener("scroll", () => syncAndroidNormalChatViewport(false));
@@ -3503,16 +3505,18 @@
       syncComposerIcons();
       notifyLocalTyping();
     });
-    if (isAndroid) {
+    if (isMobile) {
       chatInput.addEventListener("focus", () => {
         if (!chatOpen || chatMaskOn) return;
         syncAndroidNormalChatViewport(true);
-        setTimeout(() => syncAndroidNormalChatViewport(true), 140);
-        setTimeout(() => syncAndroidNormalChatViewport(true), 340);
+        setTimeout(() => syncAndroidNormalChatViewport(true), 80);
+        setTimeout(() => syncAndroidNormalChatViewport(true), 220);
+        setTimeout(() => syncAndroidNormalChatViewport(true), 380);
       });
       chatInput.addEventListener("blur", () => {
         if (!chatOpen || chatMaskOn) return;
-        setTimeout(() => syncAndroidNormalChatViewport(false), 120);
+        setTimeout(() => syncAndroidNormalChatViewport(false), 100);
+        setTimeout(() => syncAndroidNormalChatViewport(false), 260);
       });
     }
   }
@@ -3789,8 +3793,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v42 · TURN"
-          : "Sẵn sàng · v42 · STUN";
+          ? "Sẵn sàng · v43 · TURN"
+          : "Sẵn sàng · v43 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
