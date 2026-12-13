@@ -3886,8 +3886,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v47 · TURN"
-          : "Sẵn sàng · v47 · STUN";
+          ? "Sẵn sàng · v48 · TURN"
+          : "Sẵn sàng · v48 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
