@@ -1,7 +1,7 @@
 {
-  "name": "VoiceLite - Gọi thoại siêu nhẹ",
-  "short_name": "VoiceLite",
-  "description": "Gọi thoại 1-1 và nhóm nhỏ siêu nhẹ, không camera, tối ưu pin cho iOS & Android",
+  "name": "Workspace",
+  "short_name": "Workspace",
+  "description": "Không gian làm việc tối giản",
   "start_url": "/",
   "display": "browser",
   "background_color": "#000000",

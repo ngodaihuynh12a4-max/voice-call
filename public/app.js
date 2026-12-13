@@ -5,15 +5,7 @@
 
   // UI elements
   const systemBanner = $("system-banner");
-  const lobbyView = $("lobby-view");
-  const callView = $("call-view");
   const nameInput = $("name-input");
-  const roomInput = $("room-input");
-  const randomRoomBtn = $("random-room-btn");
-  const joinBtn = $("join-btn");
-  const recentRoomsWrap = $("recent-rooms-wrap");
-  const recentRoomsList = $("recent-rooms-list");
-  const clearRecentBtn = $("clear-recent-btn");
   const backendDot = $("backend-dot");
   const backendBadge = $("backend-badge");
 
@@ -33,22 +25,16 @@
   const SVG_GEMINI_SPARKLE =
     '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z"/></svg>';
 
-  const roomCodeDisplay = $("room-code-display");
-  const shareBtn = $("share-btn");
+  const wsPeerTitle = $("ws-peer-title");
   const callStatusDot = $("call-status-dot");
   const callStatusText = $("call-status-text");
   const unlockAudioBtn = $("unlock-audio-btn");
-  const speakerOffBanner = $("speaker-off-banner");
   const resumeMicBtn = $("resume-mic-btn");
-  const waitingCard = $("waiting-card");
-  const waitingCopyBtn = $("waiting-copy-btn");
-  const peersGrid = $("peers-grid");
+  const scrollBottomBtn = $("scroll-bottom-btn");
   const muteBtn = $("mute-btn");
   const muteIcon = $("mute-icon");
-  const muteLabel = $("mute-label");
   const speakerModeBtn = $("speaker-mode-btn");
   const speakerModeIcon = $("speaker-mode-icon");
-  const speakerModeLabel = $("speaker-mode-label");
   const audioPanelBtn = $("audio-panel-btn");
   const audioPanel = $("audio-panel");
   const closeAudioPanelBtn = $("close-audio-panel-btn");
@@ -64,12 +50,9 @@
   const toggleNs = $("toggle-ns");
   const toggleHpf = $("toggle-hpf");
   const leaveBtn = $("leave-btn");
-  const openChatBtn = $("open-chat-btn");
-  const chatUnreadDot = $("chat-unread-dot");
   const chatView = $("chat-view");
   const chatHeaderNormal = $("chat-header-normal");
   const chatHeaderAi = $("chat-header-ai");
-  const chatBackBtn = $("chat-back-btn");
   const chatMaskBtn = $("chat-mask-btn");
   const geminiMenuBtn = $("gemini-menu-btn");
   const geminiPanicBtn = $("gemini-panic-btn");
@@ -83,6 +66,7 @@
   const camGalleryBtn = $("cam-gallery-btn");
   const camCloseBtn = $("cam-close-btn");
   const chatFileInput = $("chat-file-input");
+  const chatSendBtn = $("chat-send-btn");
   const chatSendSvg = $("chat-send-svg");
   const geminiMicSvg = $("gemini-mic-svg");
   const chatStreamEl = $("chat-stream");
@@ -116,10 +100,11 @@
     maxPeers: 6,
   };
 
+  const DEFAULT_ROOM_ID = "main";
   let inCall = false;
   let isJoining = false;
-  let roomId = "";
-  let myName = "";
+  let roomId = DEFAULT_ROOM_ID;
+  let myName = "Thành viên";
   let myPeerId = "";
 
   // Mic & soft-mute WebAudio pipeline state (keeps raw track live to avoid iOS speaker jumps)
@@ -355,6 +340,7 @@
   }
 
   function primeNudgeAudioFromGesture() {
+    if (!speakerOn) return;
     const el = ensureNudgeAudioEl();
     if (!el || nudgeAudioUnlocked) return;
     try {
@@ -365,17 +351,18 @@
           nudgeAudioUnlocked = true;
           el.pause();
           el.currentTime = 0;
-          el.muted = false;
+          el.muted = !speakerOn;
         }).catch(() => {
-          el.muted = false;
+          el.muted = !speakerOn;
         });
       }
     } catch (_) {
-      el.muted = false;
+      el.muted = !speakerOn;
     }
   }
 
   function playDiscreetNudgeChime() {
+    if (!speakerOn) return;
     const el = ensureNudgeAudioEl();
     if (!el) return;
     try {
@@ -417,10 +404,7 @@
     // Strict silence when receiver has any Mask enabled (Privacy Mask or AI Mask)
     if (maskActive || (chatOpen && chatMaskOn)) return;
     const peer = peers.get(fromId);
-    const displayName = (peer && peer.name) || senderName || "Người kia";
-    if (!chatOpen && chatUnreadDot) {
-      chatUnreadDot.classList.remove("hidden");
-    }
+    const displayName = (peer && peer.name) || senderName || "Thành viên";
     // Only alert when receiver is on Home screen / background OR not currently viewing chat, AND speaker is ON
     const isAwayFromChat = document.hidden || !chatOpen;
     if (!isAwayFromChat || !speakerOn) return;
@@ -431,16 +415,22 @@
     }
   }
 
+  let audioInterrupted = false;
+
   function unlockAudioPlayback() {
-    primeNudgeAudioFromGesture();
+    if (speakerOn) {
+      primeNudgeAudioFromGesture();
+    }
     if (micAudioCtx && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed") {
       micAudioCtx.resume().catch(() => {});
     }
     for (const peer of peers.values()) {
+      applySpeakerSettingsToElement(peer.audioEl);
       if (peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
         peer.audioEl.play().catch(() => {});
       }
     }
+    audioInterrupted = false;
     unlockAudioBtn.classList.add("hidden");
   }
 
@@ -747,13 +737,23 @@
         peer.audioEl.play().catch(() => {});
       }
     }
-    speakerModeBtn.setAttribute("aria-pressed", String(speakerOn));
-    speakerModeBtn.classList.toggle("is-inverted", speakerOn);
-    speakerModeIcon.innerHTML = speakerOn ? SVG_SPEAKER_ON : SVG_SPEAKER_OFF;
-    speakerModeLabel.textContent = speakerOn ? "Tắt loa" : "Bật loa";
-
-    speakerOffBanner.classList.toggle("hidden", !inCall || speakerOn || peers.size === 0);
-    volumeValue.textContent = `${Math.round(speakerVolume * 100)}%`;
+    if (!speakerOn && nudgeAudioEl) {
+      try {
+        nudgeAudioEl.pause();
+        nudgeAudioEl.currentTime = 0;
+        nudgeAudioEl.muted = true;
+      } catch (_) {}
+    }
+    if (speakerModeBtn) {
+      speakerModeBtn.setAttribute("aria-pressed", String(speakerOn));
+      speakerModeBtn.classList.toggle("is-inverted", speakerOn);
+    }
+    if (speakerModeIcon) {
+      speakerModeIcon.innerHTML = speakerOn ? SVG_SPEAKER_ON : SVG_SPEAKER_OFF;
+    }
+    if (volumeValue) {
+      volumeValue.textContent = `${Math.round(speakerVolume * 100)}%`;
+    }
   }
 
   async function refreshAudioDevices() {
@@ -817,18 +817,7 @@
       if (!freshRaw) return;
       const oldStream = localStream;
       const outTrack = attachStreamToMicPipeline(freshStream);
-      freshRaw.onended = () => {
-        if (inCall && localStream === freshStream) {
-          micNeedsGesture = true;
-          resumeMicBtn.classList.remove("hidden");
-          if (signaling && lastBroadcastMuted !== true) {
-            lastBroadcastMuted = true;
-            signaling.sendState(true);
-          }
-          syncMicControlsUI();
-          renderPeers();
-        }
-      };
+      attachRawTrackLifecycle(freshRaw, freshStream);
       if (outTrack) {
         await replaceTrackAllPeers(outTrack);
       }
@@ -842,6 +831,48 @@
       console.warn("Re-acquire mic failed:", err);
       showToast("Không đổi được cài đặt micro lúc này.");
     }
+  }
+
+  function attachRawTrackLifecycle(rawTrack, stream) {
+    if (!rawTrack) return;
+    rawTrack.onended = () => {
+      if (inCall && localStream === stream) {
+        micNeedsGesture = true;
+        resumeMicBtn.classList.remove("hidden");
+        if (signaling && lastBroadcastMuted !== true) {
+          lastBroadcastMuted = true;
+          signaling.sendState(true);
+        }
+        syncMicControlsUI();
+        renderPeers();
+      }
+    };
+    rawTrack.onmute = () => {
+      if (inCall && localStream === stream) {
+        audioInterrupted = true;
+        selfSpeaking = false;
+        renderPeers();
+      }
+    };
+    rawTrack.onunmute = () => {
+      if (inCall && localStream === stream) {
+        micNeedsGesture = false;
+        resumeMicBtn.classList.add("hidden");
+        updateMicGain();
+        if (signaling && lastBroadcastMuted !== userMuted) {
+          lastBroadcastMuted = userMuted;
+          signaling.sendState(userMuted);
+        }
+        for (const peer of peers.values()) {
+          applySpeakerSettingsToElement(peer.audioEl);
+          if (peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
+            peer.audioEl.play().catch(() => {});
+          }
+        }
+        syncMicControlsUI();
+        renderPeers();
+      }
+    };
   }
 
   async function acquireLocalMic() {
@@ -866,20 +897,7 @@
         const outTrack = attachStreamToMicPipeline(stream);
         refreshAudioDevices();
         const rawTrack = stream.getAudioTracks()[0] || null;
-        if (rawTrack) {
-          rawTrack.onended = () => {
-            if (inCall && localStream === stream) {
-              micNeedsGesture = true;
-              resumeMicBtn.classList.remove("hidden");
-              if (signaling && lastBroadcastMuted !== true) {
-                lastBroadcastMuted = true;
-                signaling.sendState(true);
-              }
-              syncMicControlsUI();
-              renderPeers();
-            }
-          };
-        }
+        attachRawTrackLifecycle(rawTrack, stream);
         return outTrack;
       })
       .catch((err) => {
@@ -930,146 +948,75 @@
 
   function syncMicControlsUI() {
     const hasMic = Boolean(getRawAudioTrack());
-
-    muteBtn.setAttribute("aria-pressed", String(userMuted));
-    muteBtn.classList.toggle("is-inverted", userMuted);
-    muteIcon.innerHTML = userMuted ? SVG_MIC_OFF : SVG_MIC_ON;
-    if (userMuted) {
-      muteLabel.textContent = "Đã tắt mic";
-    } else if (!hasMic) {
-      muteLabel.textContent = "Mở mic";
-    } else {
-      muteLabel.textContent = "Tắt mic";
+    if (muteBtn) {
+      muteBtn.setAttribute("aria-pressed", String(userMuted));
+      muteBtn.classList.toggle("is-muted-mic", userMuted || !hasMic);
+      muteBtn.classList.toggle("is-inverted", false);
+    }
+    if (muteIcon) {
+      muteIcon.innerHTML = userMuted || !hasMic ? SVG_MIC_OFF : SVG_MIC_ON;
     }
   }
 
-  // Static zero-timer call status (no counting seconds, no ping polling)
+  // Unified luxury dark iOS header status (zero phone/call wording)
   function updateCallStatusUI() {
-    const count = peers.size;
-    waitingCard.classList.toggle("hidden", count > 0);
-    speakerOffBanner.classList.toggle("hidden", !inCall || speakerOn || count === 0);
+    if (leaveBtn) {
+      leaveBtn.textContent = inCall ? "Ngắt kết nối" : "Kết nối lại";
+      leaveBtn.classList.toggle("is-disconnected", !inCall);
+    }
+    if (!inCall) {
+      if (callStatusDot) callStatusDot.className = "ws-dot";
+      if (wsPeerTitle) wsPeerTitle.textContent = "Workspace";
+      if (callStatusText) callStatusText.textContent = "Đã ngắt kết nối";
+      return;
+    }
 
+    const count = peers.size;
     if (count === 0) {
-      callStatusDot.className = "chip-dot";
-      callStatusText.textContent = "Đang chờ người tham gia...";
+      if (callStatusDot) callStatusDot.className = "ws-dot";
+      if (wsPeerTitle) wsPeerTitle.textContent = "Workspace";
+      if (callStatusText) callStatusText.textContent = "Đang chờ kết nối...";
       return;
     }
 
     let connectedCount = 0;
     let anyNatBlocked = false;
     let anyWaitingSdp = false;
-    for (const p of peers.values()) {
+    const peerList = Array.from(peers.values());
+    for (const p of peerList) {
       if (p.connState === "connected") connectedCount++;
       if (p.natBlocked) anyNatBlocked = true;
       if (p.pc && !p.pc.currentRemoteDescription) anyWaitingSdp = true;
     }
 
+    if (wsPeerTitle) {
+      wsPeerTitle.textContent =
+        count === 1 ? (peerList[0].name || "Thành viên") : `Workspace · ${count + 1}`;
+    }
+
     if (connectedCount > 0) {
-      callStatusDot.className = "chip-dot ok";
-      callStatusText.textContent = count === 1 ? "Đã kết nối" : `Đã kết nối · ${count + 1} người`;
+      if (callStatusDot) callStatusDot.className = "ws-dot ok";
+      const single = count === 1 ? peerList[0] : null;
+      if (callStatusText) {
+        callStatusText.textContent =
+          single && single.muted ? "Đang hoạt động · Đang tắt mic" : "Đang hoạt động";
+      }
     } else if (anyNatBlocked) {
-      callStatusDot.className = "chip-dot warn";
-      callStatusText.textContent = "Mạng chặn P2P (cần thêm TURN)";
+      if (callStatusDot) callStatusDot.className = "ws-dot warn";
+      if (callStatusText) callStatusText.textContent = "Mạng hạn chế (cần TURN)";
     } else if (anyWaitingSdp) {
-      callStatusDot.className = "chip-dot";
-      callStatusText.textContent = "Đang bắt tay kết nối...";
+      if (callStatusDot) callStatusDot.className = "ws-dot warn";
+      if (callStatusText) callStatusText.textContent = "Đang đồng bộ...";
     } else {
-      callStatusDot.className = "chip-dot";
-      callStatusText.textContent = "Đang kết nối âm thanh...";
+      if (callStatusDot) callStatusDot.className = "ws-dot warn";
+      if (callStatusText) callStatusText.textContent = "Đang kết nối...";
     }
   }
 
   function stopCallTimer() {}
 
-  // Render iOS Phone / FaceTime Audio stage (large hero for 1-on-1/waiting, clean circles for group)
   function renderPeers() {
-    const items = [];
-    const hasMic = Boolean(getRawAudioTrack());
-    const myActive = hasMic && !userMuted;
-
-    if (peers.size === 0) {
-      items.push({
-        hero: true,
-        name: myName || "Bạn",
-        initials: initialsOf(myName),
-        speaking: false,
-        muted: userMuted,
-        subText: userMuted ? "Mic đang tắt" : "",
-      });
-    } else if (peers.size === 1) {
-      const peer = peers.values().next().value;
-      const subText =
-        peer.connState === "connected"
-          ? peer.muted
-            ? "Đang tắt mic"
-            : ""
-          : peer.connState === "failed" || peer.connState === "disconnected"
-          ? "Đang nối lại..."
-          : "";
-      items.push({
-        hero: true,
-        name: peer.name,
-        initials: initialsOf(peer.name),
-        speaking: peer.speaking && !peer.muted,
-        muted: peer.muted,
-        subText,
-      });
-    } else {
-      items.push({
-        hero: false,
-        name: `${myName} (Bạn)`,
-        initials: initialsOf(myName),
-        speaking: selfSpeaking && myActive,
-        muted: userMuted || !hasMic,
-        subText: userMuted ? "Đã tắt mic" : "",
-      });
-      const peerSub = (peer) => {
-        if (peer.connState === "connected") return peer.muted ? "Đã tắt mic" : "";
-        if (peer.natBlocked) return "Bị chặn P2P (thiếu TURN)";
-        if (peer.pc && !peer.pc.currentRemoteDescription) return "Đang bắt tay...";
-        return "Đang nối ICE...";
-      };
-      for (const peer of peers.values()) {
-        items.push({
-          hero: false,
-          name: peer.name,
-          initials: initialsOf(peer.name),
-          speaking: peer.speaking && !peer.muted,
-          muted: peer.muted,
-          subText: peerSub(peer),
-        });
-      }
-    }
-
-    peersGrid.innerHTML = "";
-    for (const item of items) {
-      const node = document.createElement("div");
-      node.className = `peer-node${item.hero ? " hero" : ""}${item.speaking ? " speaking" : ""}`;
-
-      const avatar = document.createElement("div");
-      avatar.className = "peer-avatar";
-      avatar.textContent = item.initials;
-
-      if (item.muted) {
-        const badge = document.createElement("span");
-        badge.className = "peer-mute-dot";
-        badge.innerHTML = SVG_MUTE_BADGE;
-        avatar.appendChild(badge);
-      }
-
-      const name = document.createElement("div");
-      name.className = "peer-name";
-      name.textContent = item.name;
-
-      node.append(avatar, name);
-      if (item.subText) {
-        const sub = document.createElement("div");
-        sub.className = "peer-sub";
-        sub.textContent = item.subText;
-        node.appendChild(sub);
-      }
-      peersGrid.appendChild(node);
-    }
+    updateCallStatusUI();
   }
 
   // Zero-effect battery mode: disable periodic getStats / speaking-ring polling completely
@@ -1163,6 +1110,7 @@
       applySpeakerSettingsToElement(entry.audioEl);
       const tryPlay = () => {
         if (!inCall || !peers.has(peerId)) return;
+        applySpeakerSettingsToElement(entry.audioEl);
         if (!entry.audioEl.paused) {
           unlockAudioBtn.classList.add("hidden");
           return;
@@ -1173,17 +1121,21 @@
             unlockAudioBtn.classList.add("hidden");
           })
           .catch(() => {
-            unlockAudioBtn.classList.remove("hidden");
+            if (speakerOn) unlockAudioBtn.classList.remove("hidden");
           });
       };
+      if (!entry.audioEl._pauseBound) {
+        entry.audioEl._pauseBound = true;
+        entry.audioEl.addEventListener("pause", () => {
+          if (inCall && peers.has(peerId) && entry.audioEl.srcObject) {
+            audioInterrupted = true;
+          }
+        });
+      }
       tryPlay();
-      ev.track.addEventListener(
-        "unmute",
-        () => {
-          if (entry.audioEl.paused) tryPlay();
-        },
-        { once: true }
-      );
+      ev.track.addEventListener("unmute", () => {
+        if (entry.audioEl.paused) tryPlay();
+      });
     };
 
     pc.onnegotiationneeded = async () => {
@@ -1571,14 +1523,26 @@
   function createSupabaseSignaling(handlers) {
     let client = null;
     let channel = null;
+    let channelGen = 0;
+    let isSubscribing = false;
     let closedByUser = false;
     let hasJoinedOnce = false;
     let isSubscribed = false;
     let pendingSignals = [];
     let knownPeerIds = new Set();
+    const peerDeviceById = new Map();
+    const peerLeaveTimers = new Map();
     let localPeerId = "";
+    let currentRoom = "";
+    let currentName = "";
     let currentMuted = false;
     let reconnectTimer = null;
+    let reconnectAttempt = 0;
+
+    function clearAllPeerLeaveTimers() {
+      for (const t of peerLeaveTimers.values()) clearTimeout(t);
+      peerLeaveTimers.clear();
+    }
 
     function flushPendingSignals() {
       if (!channel || !isSubscribed || pendingSignals.length === 0) return;
@@ -1593,8 +1557,9 @@
       }
     }
 
-    function syncPresence() {
-      if (!channel) return;
+    function syncPresence(expectedGen) {
+      if (!channel || closedByUser) return;
+      if (typeof expectedGen === "number" && expectedGen !== channelGen) return;
       const state = channel.presenceState();
       const rawPeers = [];
 
@@ -1633,6 +1598,7 @@
       }
 
       const currentIds = new Set(peerList.map((p) => p.id));
+      const currentDevices = new Set(peerList.map((p) => p.deviceId).filter(Boolean));
 
       if (!hasJoinedOnce) {
         if (peerList.length >= appConfig.maxPeers) {
@@ -1641,11 +1607,20 @@
         }
         hasJoinedOnce = true;
         knownPeerIds = currentIds;
+        peerDeviceById.clear();
+        for (const p of peerList) {
+          if (p.deviceId) peerDeviceById.set(p.id, p.deviceId);
+        }
         handlers.onJoined(localPeerId, peerList);
         return;
       }
 
       for (const peer of peerList) {
+        if (peer.deviceId) peerDeviceById.set(peer.id, peer.deviceId);
+        if (peerLeaveTimers.has(peer.id)) {
+          clearTimeout(peerLeaveTimers.get(peer.id));
+          peerLeaveTimers.delete(peer.id);
+        }
         if (!knownPeerIds.has(peer.id)) {
           knownPeerIds.add(peer.id);
           handlers.onPeerJoined(peer);
@@ -1653,17 +1628,43 @@
       }
 
       for (const oldId of Array.from(knownPeerIds)) {
-        if (!currentIds.has(oldId)) {
+        if (currentIds.has(oldId)) continue;
+        const oldDev = peerDeviceById.get(oldId);
+        // If same device immediately appeared with a new peerId, replace right away
+        if (oldDev && currentDevices.has(oldDev)) {
+          if (peerLeaveTimers.has(oldId)) {
+            clearTimeout(peerLeaveTimers.get(oldId));
+            peerLeaveTimers.delete(oldId);
+          }
           knownPeerIds.delete(oldId);
+          peerDeviceById.delete(oldId);
           handlers.onPeerLeft(oldId);
+          continue;
+        }
+        // Grace period (4.5s) absorbs brief presence flickers during video/music or Wi-Fi/4G handoff
+        if (!peerLeaveTimers.has(oldId)) {
+          const timer = setTimeout(() => {
+            peerLeaveTimers.delete(oldId);
+            if (closedByUser || !knownPeerIds.has(oldId)) return;
+            knownPeerIds.delete(oldId);
+            peerDeviceById.delete(oldId);
+            handlers.onPeerLeft(oldId);
+          }, 4500);
+          peerLeaveTimers.set(oldId, timer);
         }
       }
     }
 
     async function subscribeChannel(room, name, muted) {
+      const gen = ++channelGen;
+      isSubscribing = true;
+      isSubscribed = false;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+
       try {
         const sb = await loadSupabaseLibrary();
-        if (closedByUser) return;
+        if (closedByUser || gen !== channelGen) return;
 
         if (!client) {
           client = sb.createClient(appConfig.supabaseUrl, appConfig.supabaseAnonKey, {
@@ -1671,32 +1672,38 @@
           });
         }
 
-        isSubscribed = false;
-        if (channel) {
+        // Detach old channel BEFORE removeChannel so its async CLOSED callback is strictly ignored
+        const prevChannel = channel;
+        channel = null;
+        if (prevChannel) {
           try {
-            await client.removeChannel(channel);
+            await client.removeChannel(prevChannel);
           } catch (_) {}
-          channel = null;
         }
+        if (closedByUser || gen !== channelGen) return;
 
-        channel = client.channel(`voice-room:${room}`, {
+        const nextChannel = client.channel(`voice-room:${room}`, {
           config: {
             broadcast: { self: false },
             presence: { key: localPeerId },
           },
         });
+        channel = nextChannel;
 
-        channel
-          .on("presence", { event: "sync" }, syncPresence)
+        nextChannel
+          .on("presence", { event: "sync" }, () => syncPresence(gen))
           .on("broadcast", { event: "signal" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || payload.to !== localPeerId) return;
             handlers.onSignal(payload.from, payload.payload);
           })
           .on("broadcast", { event: "state" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
             handlers.onPeerState(payload.from, Boolean(payload.muted));
           })
           .on("broadcast", { event: "chat" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId || !payload.text) return;
             if (typeof handlers.onChat === "function") {
               handlers.onChat(
@@ -1709,12 +1716,14 @@
             }
           })
           .on("broadcast", { event: "chat_img" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (typeof handlers.onChatImageChunk === "function") {
               handlers.onChatImageChunk(payload);
             }
           })
           .on("broadcast", { event: "chat_sync_req" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (payload.to && payload.to !== localPeerId) return;
             if (typeof handlers.onChatSyncReq === "function") {
@@ -1725,6 +1734,7 @@
             }
           })
           .on("broadcast", { event: "chat_sync_res" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (payload.to !== localPeerId || !Array.isArray(payload.items)) return;
             if (typeof handlers.onChatSyncRes === "function") {
@@ -1732,6 +1742,7 @@
             }
           })
           .on("broadcast", { event: "chat_sync_img" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (payload.to !== localPeerId) return;
             if (typeof handlers.onChatSyncImgChunk === "function") {
@@ -1739,54 +1750,72 @@
             }
           })
           .on("broadcast", { event: "chat_typing" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (typeof handlers.onChatTyping === "function") {
               handlers.onChatTyping(payload.from, payload.name || "Người kia", Boolean(payload.typing));
             }
           })
           .on("broadcast", { event: "chat_seen" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId || !Array.isArray(payload.msgIds)) return;
             if (typeof handlers.onChatSeen === "function") {
               handlers.onChatSeen(payload.msgIds);
             }
           })
           .on("broadcast", { event: "chat_nudge" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
             if (typeof handlers.onChatNudge === "function") {
               handlers.onChatNudge(payload.from, payload.name || "Người kia");
             }
           });
 
-        channel.subscribe(async (status) => {
-          if (closedByUser) return;
+        nextChannel.subscribe(async (status) => {
+          if (closedByUser || gen !== channelGen || nextChannel !== channel) return;
           if (status === "SUBSCRIBED") {
+            isSubscribing = false;
             isSubscribed = true;
-            await channel.track({
+            reconnectAttempt = 0;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+            await nextChannel.track({
               id: localPeerId,
               deviceId: localDeviceId,
               name,
               muted: currentMuted,
               joinedAt: Date.now(),
             });
+            if (closedByUser || gen !== channelGen) return;
             flushPendingSignals();
             if (hasJoinedOnce && typeof handlers.onReconnected === "function") {
               handlers.onReconnected();
             }
             // Ensure joined state triggers even if room is empty and sync arrives immediately
             setTimeout(() => {
-              if (!closedByUser && !hasJoinedOnce) syncPresence();
+              if (!closedByUser && gen === channelGen && !hasJoinedOnce) syncPresence(gen);
             }, 350);
           } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            isSubscribing = false;
             isSubscribed = false;
             handlers.onReconnecting();
-            clearTimeout(reconnectTimer);
-            reconnectTimer = setTimeout(() => {
-              if (!closedByUser) subscribeChannel(room, name, currentMuted);
-            }, 2500);
+            if (!reconnectTimer) {
+              const delay = Math.min(2000 + reconnectAttempt * 1500, 6000);
+              reconnectAttempt++;
+              reconnectTimer = setTimeout(() => {
+                reconnectTimer = null;
+                if (!closedByUser && gen === channelGen) {
+                  subscribeChannel(room, name, currentMuted);
+                }
+              }, delay);
+            }
           }
         });
       } catch (err) {
-        handlers.onError(err.message || "Không kết nối được Supabase Realtime.");
+        if (gen === channelGen) {
+          isSubscribing = false;
+          handlers.onError(err.message || "Không kết nối được Supabase Realtime.");
+        }
       }
     }
 
@@ -1795,11 +1824,23 @@
         closedByUser = false;
         hasJoinedOnce = false;
         isSubscribed = false;
+        isSubscribing = false;
+        reconnectAttempt = 0;
         pendingSignals = [];
         knownPeerIds = new Set();
+        peerDeviceById.clear();
+        clearAllPeerLeaveTimers();
         localPeerId = presetPeerId || generatePeerId();
+        currentRoom = room;
+        currentName = name;
         currentMuted = Boolean(muted);
         subscribeChannel(room, name, currentMuted);
+      },
+      ensureConnected() {
+        if (closedByUser || !currentRoom || isSubscribed || isSubscribing) return;
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        subscribeChannel(currentRoom, currentName, currentMuted);
       },
       sendSignal(to, payload) {
         if (!channel || !isSubscribed) {
@@ -1957,25 +1998,31 @@
       },
       disconnect() {
         closedByUser = true;
+        channelGen++;
         isSubscribed = false;
+        isSubscribing = false;
         pendingSignals = [];
         clearTimeout(reconnectTimer);
-        if (channel && client) {
+        reconnectTimer = null;
+        clearAllPeerLeaveTimers();
+        peerDeviceById.clear();
+        const oldCh = channel;
+        channel = null;
+        if (oldCh && client) {
           try {
-            channel.untrack();
-            client.removeChannel(channel);
+            oldCh.untrack();
+            client.removeChannel(oldCh);
           } catch (_) {}
         }
-        channel = null;
       },
     };
   }
 
-  // Join & Leave Room Flow
+  // Direct Auto-Connect Session Flow (no lobby, no room code prompt)
   async function joinRoom() {
     if (isJoining || inCall) return;
     if (appConfig.mode === "unconfigured") {
-      showToast("Chưa cấu hình SUPABASE_URL & SUPABASE_ANON_KEY trên Vercel.");
+      showToast("Chưa cấu hình máy chủ.");
       return;
     }
 
@@ -1986,15 +2033,11 @@
         signaling = null;
       }
 
-      let code = sanitizeRoom(roomInput.value);
-      if (!code) {
-        code = generateRoomCode();
-        roomInput.value = code;
-      }
-
-      const enteredName = nameInput.value.trim() || "Khách";
-      localStorage.setItem("voicelite_name", enteredName);
-      saveRecentRoom(code);
+      const code = parseInitialRoom() || DEFAULT_ROOM_ID;
+      const enteredName = (nameInput && nameInput.value.trim()) || "Thành viên";
+      try {
+        localStorage.setItem("voicelite_name", enteredName);
+      } catch (_) {}
 
       roomId = code;
       myName = enteredName;
@@ -2002,33 +2045,32 @@
       speakerOn = false;
       lastBroadcastMuted = null;
       inCall = true;
-
-      // Update URL so refreshing or sharing keeps the same room
-      const targetPath = `/r/${encodeURIComponent(roomId)}`;
-      if (window.location.pathname !== targetPath) {
-        window.history.replaceState(null, "", targetPath);
-      }
+      chatOpen = true;
 
       unlockAudioPlayback();
       syncMediaSession(true);
       requestAndroidNotificationPermission();
-      joinBtn.disabled = true;
-      await acquireLocalMic();
-      joinBtn.disabled = false;
-      if (!inCall) {
-        await stopLocalMic();
-        return;
-      }
 
-    lobbyView.classList.add("hidden");
-    callView.classList.remove("hidden");
-    roomCodeDisplay.textContent = roomId;
-    callStatusDot.className = "chip-dot";
-    callStatusText.textContent = "Đang vào phòng...";
-    waitingCard.classList.add("hidden");
-    applySpeakerSettingsAllPeers();
-    renderPeers();
-    syncMicControlsUI();
+      if (chatView) chatView.classList.remove("hidden");
+      if (callStatusDot) callStatusDot.className = "ws-dot warn";
+      if (callStatusText) callStatusText.textContent = "Đang kết nối...";
+      applySpeakerSettingsAllPeers();
+      syncMicControlsUI();
+      setChatMask(chatMaskOn);
+
+      // Acquire mic in parallel so signaling & chat connect immediately even if iOS requires a tap for mic
+      acquireLocalMic().then((outTrack) => {
+        if (!inCall) {
+          stopLocalMic();
+          return;
+        }
+        if (outTrack) {
+          updateMicGain();
+          replaceTrackAllPeers(outTrack);
+        }
+        syncMicControlsUI();
+        updateCallStatusUI();
+      });
 
     const handlers = {
       onJoined(peerId, existingPeers) {
@@ -2042,7 +2084,6 @@
           entry.muted = Boolean(p.muted);
         }
         updateCallStatusUI();
-        renderPeers();
         syncMicHardware(false);
         if (existingPeers.length > 0) {
           requestRoomChatSync(existingPeers[0].id);
@@ -2051,7 +2092,9 @@
       onPeerJoined(peer) {
         if (!peer || peer.id === myPeerId) return;
         ensurePeer(peer.id, peer.name, Boolean(peer.muted));
-        showToast(`${peer.name || "Ai đó"} đã vào phòng`);
+        if (!chatMaskOn && !maskActive) {
+          showToast(`${peer.name || "Thành viên"} đã trực tuyến`);
+        }
         syncMicHardware(false);
         if (chatHistory.length === 0 && Date.now() - joinedRoomAt < 5000) {
           requestRoomChatSync(peer.id);
@@ -2064,9 +2107,11 @@
       },
       onPeerLeft(peerId) {
         const peer = peers.get(peerId);
-        const leftName = peer ? peer.name : "Người kia";
+        const leftName = peer ? peer.name : "Thành viên";
         removePeer(peerId);
-        showToast(`${leftName} đã rời phòng · Bạn vẫn đang chờ`);
+        if (!chatMaskOn && !maskActive) {
+          showToast(`${leftName} đã ngoại tuyến`);
+        }
         if (peers.size === 0) {
           syncMicHardware(false);
         }
@@ -2076,7 +2121,7 @@
         if (peer) {
           peer.muted = muted;
           if (muted) peer.speaking = false;
-          renderPeers();
+          updateCallStatusUI();
         }
       },
       onSignal(fromId, payload) {
@@ -2084,7 +2129,7 @@
       },
       onChat(fromId, senderName, text, remoteId, senderDeviceId) {
         const peer = peers.get(fromId);
-        const displayName = (peer && peer.name) || senderName || "Người kia";
+        const displayName = (peer && peer.name) || senderName || "Thành viên";
         clearRemoteTyping();
         const msg = addChatMessage(displayName, text, false, "", remoteId, {
           senderDeviceId: senderDeviceId || "",
@@ -2094,12 +2139,6 @@
         }
         if (document.hidden) {
           showAndroidBackgroundNotification(displayName, text);
-        }
-        if (!chatOpen) {
-          if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
-          if (!document.hidden && !maskActive) {
-            showToast(`Tin nhắn mới từ ${displayName}`);
-          }
         }
       },
       onChatImageChunk(payload) {
@@ -2116,7 +2155,7 @@
       },
       onChatTyping(fromId, senderName, isTyping) {
         const peer = peers.get(fromId);
-        const displayName = (peer && peer.name) || senderName || "Người kia";
+        const displayName = (peer && peer.name) || senderName || "Thành viên";
         handleRemoteTyping(displayName, isTyping);
       },
       onChatSeen(msgIds) {
@@ -2127,8 +2166,8 @@
       },
       onReconnecting() {
         if (!inCall) return;
-        callStatusDot.className = "chip-dot";
-        callStatusText.textContent = "Đang kết nối lại...";
+        if (callStatusDot) callStatusDot.className = "ws-dot warn";
+        if (callStatusText) callStatusText.textContent = "Đang kết nối lại...";
       },
       onReconnected() {
         if (!inCall) return;
@@ -2153,7 +2192,6 @@
       signaling.connect(roomId, myName, userMuted, myPeerId);
     } finally {
       isJoining = false;
-      joinBtn.disabled = false;
     }
   }
 
@@ -2168,142 +2206,126 @@
     stopCallTimer();
     syncMediaSession(false);
     if (nudgeAudioEl) {
-      try { nudgeAudioEl.pause(); nudgeAudioEl.currentTime = 0; } catch (_) {}
+      try { nudgeAudioEl.pause(); nudgeAudioEl.currentTime = 0; nudgeAudioEl.muted = true; } catch (_) {}
     }
+    speakerOn = false;
+    applySpeakerSettingsAllPeers();
     resetInCallChat();
 
-    if (window.location.pathname !== "/") {
-      window.history.replaceState(null, "", "/");
+    if (speakerConfirmModal) speakerConfirmModal.classList.add("hidden");
+    if (unlockAudioBtn) unlockAudioBtn.classList.add("hidden");
+    if (resumeMicBtn) resumeMicBtn.classList.add("hidden");
+    if (audioPanel) audioPanel.classList.add("hidden");
+    if (audioPanelBtn) {
+      audioPanelBtn.classList.remove("is-inverted");
+      audioPanelBtn.setAttribute("aria-pressed", "false");
     }
-    updateJoinBtnText();
-
-    speakerConfirmModal.classList.add("hidden");
-    speakerOffBanner.classList.add("hidden");
-    unlockAudioBtn.classList.add("hidden");
-    resumeMicBtn.classList.add("hidden");
-    audioPanel.classList.add("hidden");
-    audioPanelBtn.classList.remove("is-inverted");
-    audioPanelBtn.setAttribute("aria-pressed", "false");
-    callView.classList.add("hidden");
-    lobbyView.classList.remove("hidden");
+    syncMicControlsUI();
+    updateCallStatusUI();
   }
 
-  // Share room link
-  async function shareRoomLink() {
-    const url = buildShareUrl();
-    if (navigator.share) {
+  // Event bindings (unified workspace controls, zero lobby/phone controls)
+  if (nameInput) {
+    nameInput.addEventListener("change", () => {
+      const clean = nameInput.value.trim() || "Thành viên";
+      myName = clean;
       try {
-        await navigator.share({
-          title: `Vào phòng gọi ${roomId}`,
-          text: `Bấm link để gọi thoại phòng ${roomId}:`,
-          url,
-        });
-        return;
-      } catch (_) {
-        // User cancelled or unsupported -> fall back to clipboard
+        localStorage.setItem("voicelite_name", clean);
+      } catch (_) {}
+      showToast("Đã cập nhật tên hiển thị");
+    });
+  }
+
+  if (leaveBtn) {
+    leaveBtn.addEventListener("click", async () => {
+      if (inCall) {
+        await leaveRoom();
+        showToast("Đã ngắt kết nối");
+      } else {
+        toggleAudioPanel(false);
+        await joinRoom();
       }
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast("Đã sao chép link phòng!");
-    } catch (_) {
-      window.prompt("Sao chép link phòng này:", url);
-    }
+    });
   }
 
-  // Event bindings
-  randomRoomBtn.addEventListener("click", () => {
-    roomInput.value = generateRoomCode();
-    updateJoinBtnText();
-  });
-
-  function updateJoinBtnText() {
-    joinBtn.textContent = sanitizeRoom(roomInput.value)
-      ? "Vào phòng"
-      : "Tạo phòng & Gọi";
+  if (unlockAudioBtn) unlockAudioBtn.addEventListener("click", unlockAudioPlayback);
+  if (resumeMicBtn) {
+    resumeMicBtn.addEventListener("click", () => {
+      unlockAudioPlayback();
+      syncMicHardware(true);
+    });
   }
 
-  roomInput.addEventListener("input", updateJoinBtnText);
-  roomInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") joinRoom();
-  });
-  nameInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") joinRoom();
-  });
-
-  joinBtn.addEventListener("click", joinRoom);
-  shareBtn.addEventListener("click", shareRoomLink);
-  waitingCopyBtn.addEventListener("click", shareRoomLink);
-  leaveBtn.addEventListener("click", leaveRoom);
-
-  unlockAudioBtn.addEventListener("click", unlockAudioPlayback);
-  resumeMicBtn.addEventListener("click", () => {
-    unlockAudioPlayback();
-    syncMicHardware(true);
-  });
-
-  muteBtn.addEventListener("click", async () => {
-    unlockAudioPlayback();
-    if (!getRawAudioTrack() && !userMuted) {
+  if (muteBtn) {
+    muteBtn.addEventListener("click", async () => {
+      unlockAudioPlayback();
+      if (!inCall) return;
+      if (!getRawAudioTrack() && !userMuted) {
+        await syncMicHardware(true);
+        if (getRawAudioTrack()) showToast("Đã kích hoạt micro");
+        return;
+      }
+      userMuted = !userMuted;
       await syncMicHardware(true);
-      if (getRawAudioTrack()) showToast("Đã kích hoạt lại micro");
-      return;
-    }
-    userMuted = !userMuted;
-    await syncMicHardware(true);
-    showToast(userMuted ? "Đã tắt mic của bạn (vẫn nghe bên kia)" : "Đã mở lại mic");
-  });
+      showToast(userMuted ? "Đã tắt micro" : "Đã bật micro");
+    });
+  }
 
   // Speaker toggle:
   // Starts OFF (muted) so sound never blasts unexpectedly;
   // turning speaker ON always asks for 1 confirmation, turning OFF is instant.
   function openSpeakerConfirm() {
-    speakerModalTitle.textContent = "Bật loa nghe?";
-    speakerModalDesc.textContent =
-      "Âm thanh cuộc gọi sẽ phát ra loa / tai nghe của bạn. Bạn có chắc chắn muốn bật không?";
-    speakerConfirmModal.classList.remove("hidden");
+    if (speakerModalTitle) speakerModalTitle.textContent = "Bật âm thanh?";
+    if (speakerModalDesc) {
+      speakerModalDesc.textContent =
+        "Âm thanh từ phiên này sẽ phát ra loa hoặc tai nghe của thiết bị.";
+    }
+    if (speakerConfirmModal) speakerConfirmModal.classList.remove("hidden");
   }
 
-  speakerModeBtn.addEventListener("click", () => {
-    unlockAudioPlayback();
-    if (!speakerOn) {
-      openSpeakerConfirm();
-    } else {
-      speakerOn = false;
+  if (speakerModeBtn) {
+    speakerModeBtn.addEventListener("click", () => {
+      unlockAudioPlayback();
+      if (!speakerOn) {
+        openSpeakerConfirm();
+      } else {
+        speakerOn = false;
+        applySpeakerSettingsAllPeers();
+        showToast("Đã tắt âm thanh");
+      }
+    });
+  }
+
+  if (cancelSpeakerBtn) {
+    cancelSpeakerBtn.addEventListener("click", () => {
+      if (speakerConfirmModal) speakerConfirmModal.classList.add("hidden");
+    });
+  }
+
+  if (speakerConfirmModal) {
+    speakerConfirmModal.addEventListener("click", (e) => {
+      if (e.target === speakerConfirmModal) {
+        speakerConfirmModal.classList.add("hidden");
+      }
+    });
+  }
+
+  if (confirmSpeakerBtn) {
+    confirmSpeakerBtn.addEventListener("click", () => {
+      if (speakerConfirmModal) speakerConfirmModal.classList.add("hidden");
+      speakerOn = true;
       applySpeakerSettingsAllPeers();
-      showToast("Đã tắt loa nghe");
-    }
-  });
-
-  speakerOffBanner.addEventListener("click", () => {
-    unlockAudioPlayback();
-    openSpeakerConfirm();
-  });
-
-  cancelSpeakerBtn.addEventListener("click", () => {
-    speakerConfirmModal.classList.add("hidden");
-  });
-
-  speakerConfirmModal.addEventListener("click", (e) => {
-    if (e.target === speakerConfirmModal) {
-      speakerConfirmModal.classList.add("hidden");
-    }
-  });
-
-  confirmSpeakerBtn.addEventListener("click", () => {
-    speakerConfirmModal.classList.add("hidden");
-    speakerOn = true;
-    applySpeakerSettingsAllPeers();
-    unlockAudioPlayback();
-    showToast("Đã bật loa nghe");
-    if (inCall && isIOS && audioPrefs.echoCancellation && peers.size > 0 && getRawAudioTrack()) {
-      setTimeout(() => {
-        if (inCall && speakerOn && audioPrefs.echoCancellation && getRawAudioTrack()) {
-          applyAudioConstraintsLive(true);
-        }
-      }, 150);
-    }
-  });
+      unlockAudioPlayback();
+      showToast("Đã bật âm thanh");
+      if (inCall && isIOS && audioPrefs.echoCancellation && peers.size > 0 && getRawAudioTrack()) {
+        setTimeout(() => {
+          if (inCall && speakerOn && audioPrefs.echoCancellation && getRawAudioTrack()) {
+            applyAudioConstraintsLive(true);
+          }
+        }, 150);
+      }
+    });
+  }
 
   // Audio settings bottom sheet (volume, speaker/mic devices, noise suppression)
   function toggleAudioPanel(forceOpen) {
@@ -2436,8 +2458,278 @@
     }
   }
 
+  // ==================== 60FPS INCREMENTAL CHAT DOM ENGINE ====================
+  const chatNodeMap = new Map(); // msg.id -> HTMLElement
+  let typingNodeEl = null;
+  let emptyStateEl = null;
+
+  function isChatNearBottom() {
+    if (!chatStreamEl) return true;
+    return chatStreamEl.scrollHeight - chatStreamEl.scrollTop - chatStreamEl.clientHeight < 96;
+  }
+
+  function hideScrollBottomPill() {
+    if (scrollBottomBtn) scrollBottomBtn.classList.add("hidden");
+  }
+
+  function scrollChatToBottom(smooth = false) {
+    if (!chatStreamEl) return;
+    hideScrollBottomPill();
+    if (smooth && typeof chatStreamEl.scrollTo === "function") {
+      chatStreamEl.scrollTo({ top: chatStreamEl.scrollHeight, behavior: "smooth" });
+    } else {
+      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+    }
+  }
+
+  if (chatStreamEl) {
+    chatStreamEl.addEventListener(
+      "scroll",
+      () => {
+        if (isChatNearBottom()) hideScrollBottomPill();
+      },
+      { passive: true }
+    );
+  }
+  if (scrollBottomBtn) {
+    scrollBottomBtn.addEventListener("click", () => scrollChatToBottom(true));
+  }
+
+  function removeEmptyStateNode() {
+    if (emptyStateEl && emptyStateEl.parentNode) {
+      emptyStateEl.parentNode.removeChild(emptyStateEl);
+    }
+    emptyStateEl = null;
+  }
+
+  function ensureEmptyStateNode() {
+    if (!chatStreamEl) return;
+    if (chatHistory.length > 0 || (!chatMaskOn && remoteTypingName)) {
+      removeEmptyStateNode();
+      return;
+    }
+    removeEmptyStateNode();
+    if (chatMaskOn) {
+      const welcome = document.createElement("div");
+      welcome.className = "gemini-welcome";
+      welcome.innerHTML =
+        '<h2 class="gemini-welcome-title">Xin chào</h2><p class="gemini-welcome-sub">Tôi có thể giúp gì cho dữ liệu của bạn hôm nay?</p>';
+      emptyStateEl = welcome;
+    } else {
+      const empty = document.createElement("div");
+      empty.className = "chat-empty-state";
+      empty.textContent = "Chưa có tin nhắn nào";
+      emptyStateEl = empty;
+    }
+    chatStreamEl.appendChild(emptyStateEl);
+  }
+
+  function buildChatMessageNode(msg, animate = false) {
+    if (chatMaskOn) {
+      const turn = document.createElement("div");
+      turn.className = `g-turn${msg.isMe ? " is-me" : ""}${msg.revealed ? " is-revealed" : ""}${animate ? " is-entering" : ""}`;
+
+      if (msg.isMe) {
+        const pill = document.createElement("div");
+        pill.className = "g-prompt-pill";
+        if (msg.revealed) {
+          if (msg.realText) {
+            const txt = document.createElement("div");
+            txt.textContent = msg.realText;
+            pill.appendChild(txt);
+          }
+          if (msg.imageUrl) {
+            const img = document.createElement("img");
+            img.className = "chat-img-thumb";
+            img.src = msg.imageUrl;
+            img.alt = "Ảnh đã gửi";
+            img.addEventListener("click", (e) => {
+              e.stopPropagation();
+              openImageLightbox(msg.imageUrl);
+            });
+            pill.appendChild(img);
+          } else if (msg.pendingImage) {
+            const pending = document.createElement("div");
+            pending.className = "chat-img-pending";
+            pending.textContent = "Đang tải lại ảnh...";
+            pill.appendChild(pending);
+          }
+        } else {
+          pill.textContent = msg.fakeText;
+        }
+        if (maskOpts.maskSeen) {
+          const seenDot = document.createElement("span");
+          seenDot.className = `g-seen-dot${msg.seen ? " is-seen" : ""}`;
+          pill.appendChild(seenDot);
+        }
+        turn.appendChild(pill);
+      } else {
+        const block = document.createElement("div");
+        block.className = "g-ai-block";
+        if (msg.revealed) {
+          if (msg.realText) {
+            const p = document.createElement("p");
+            p.className = "g-ai-p";
+            p.textContent = msg.realText;
+            block.appendChild(p);
+          }
+          if (msg.imageUrl) {
+            const img = document.createElement("img");
+            img.className = "chat-img-thumb";
+            img.src = msg.imageUrl;
+            img.alt = "Ảnh nhận được";
+            img.addEventListener("click", (e) => {
+              e.stopPropagation();
+              openImageLightbox(msg.imageUrl);
+            });
+            block.appendChild(img);
+          } else if (msg.pendingImage) {
+            const pending = document.createElement("div");
+            pending.className = "chat-img-pending";
+            pending.textContent = "Đang tải lại ảnh...";
+            block.appendChild(pending);
+          }
+        } else {
+          const tpl = msg.fakeText;
+          if (tpl && typeof tpl === "object") {
+            const p1 = document.createElement("p");
+            p1.className = "g-ai-p";
+            const strong = document.createElement("strong");
+            strong.textContent = `${tpl.lead} `;
+            p1.append(strong, document.createTextNode(tpl.body));
+            block.appendChild(p1);
+
+            if (tpl.intro) {
+              const p2 = document.createElement("p");
+              p2.className = "g-ai-p";
+              p2.textContent = tpl.intro;
+              block.appendChild(p2);
+            }
+            if (Array.isArray(tpl.bullets) && tpl.bullets.length > 0) {
+              const ul = document.createElement("ul");
+              ul.className = "g-ai-list";
+              for (const [bTitle, bText] of tpl.bullets) {
+                const li = document.createElement("li");
+                li.className = "g-ai-li";
+                const bStrong = document.createElement("strong");
+                bStrong.textContent = `${bTitle} `;
+                li.append(bStrong, document.createTextNode(bText));
+                ul.appendChild(li);
+              }
+              block.appendChild(ul);
+            }
+          } else {
+            const p = document.createElement("p");
+            p.className = "g-ai-p";
+            p.textContent = String(tpl || "");
+            block.appendChild(p);
+          }
+          const actions = document.createElement("div");
+          actions.className = "g-ai-actions";
+          actions.innerHTML = SVG_GEMINI_ACTIONS;
+          block.appendChild(actions);
+        }
+        turn.appendChild(block);
+      }
+
+      turn.addEventListener("click", () => toggleChatMessageReveal(msg.id));
+      return turn;
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = `c-msg-wrap${animate ? " is-entering" : ""}`;
+    const bubble = document.createElement("div");
+    bubble.className = `c-msg${msg.isMe ? " is-me" : ""}`;
+    const meta = document.createElement("div");
+    meta.className = "c-msg-meta";
+    meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}`;
+    bubble.appendChild(meta);
+    if (msg.realText) {
+      const body = document.createElement("div");
+      body.textContent = msg.realText;
+      bubble.appendChild(body);
+    }
+    if (msg.imageUrl) {
+      const img = document.createElement("img");
+      img.className = "chat-img-thumb";
+      img.src = msg.imageUrl;
+      img.alt = "Ảnh";
+      img.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openImageLightbox(msg.imageUrl);
+      });
+      bubble.appendChild(img);
+    } else if (msg.pendingImage) {
+      const pending = document.createElement("div");
+      pending.className = "chat-img-pending";
+      pending.textContent = "Đang tải lại ảnh...";
+      bubble.appendChild(pending);
+    }
+    wrap.appendChild(bubble);
+    if (msg.isMe && msg.seen) {
+      const seenBelow = document.createElement("div");
+      seenBelow.className = "c-seen-below";
+      seenBelow.textContent = "Đã xem";
+      wrap.appendChild(seenBelow);
+    }
+    return wrap;
+  }
+
+  function syncTypingBubbleNode() {
+    if (!chatStreamEl) return;
+    const shouldShow = Boolean(!chatMaskOn && remoteTypingName);
+    if (shouldShow) {
+      removeEmptyStateNode();
+      const wasNear = isChatNearBottom();
+      if (!typingNodeEl) {
+        const tb = document.createElement("div");
+        tb.className = "typing-bubble";
+        tb.setAttribute("aria-label", "Đang nhập");
+        tb.innerHTML =
+          '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+        typingNodeEl = tb;
+      }
+      if (typingNodeEl.parentNode !== chatStreamEl) {
+        chatStreamEl.appendChild(typingNodeEl);
+      } else if (chatStreamEl.lastElementChild !== typingNodeEl) {
+        chatStreamEl.appendChild(typingNodeEl);
+      }
+      if (wasNear) scrollChatToBottom(false);
+    } else {
+      if (typingNodeEl && typingNodeEl.parentNode) {
+        typingNodeEl.parentNode.removeChild(typingNodeEl);
+      }
+      if (chatHistory.length === 0) ensureEmptyStateNode();
+    }
+  }
+
+  function updateChatMessageNode(msg) {
+    const oldEl = chatNodeMap.get(msg.id);
+    if (!oldEl || !oldEl.parentNode) return;
+    const newEl = buildChatMessageNode(msg, false);
+    oldEl.replaceWith(newEl);
+    chatNodeMap.set(msg.id, newEl);
+  }
+
+  function appendChatMessageNode(msg) {
+    if (!chatStreamEl) return;
+    removeEmptyStateNode();
+    const wasNear = isChatNearBottom();
+    const el = buildChatMessageNode(msg, true);
+    chatNodeMap.set(msg.id, el);
+    if (typingNodeEl && typingNodeEl.parentNode === chatStreamEl) {
+      chatStreamEl.insertBefore(el, typingNodeEl);
+    } else {
+      chatStreamEl.appendChild(el);
+    }
+    if (msg.isMe || wasNear) {
+      scrollChatToBottom(true);
+    } else if (!chatMaskOn && scrollBottomBtn) {
+      scrollBottomBtn.classList.remove("hidden");
+    }
+  }
+
   function hideAllRevealedMessages() {
-    let changed = false;
     for (const msg of chatHistory) {
       if (msg.hideTimer) {
         clearTimeout(msg.hideTimer);
@@ -2445,10 +2737,9 @@
       }
       if (msg.revealed) {
         msg.revealed = false;
-        changed = true;
+        updateChatMessageNode(msg);
       }
     }
-    if (changed) renderChatStream(false);
   }
 
   function toggleChatMessageReveal(msgId) {
@@ -2461,18 +2752,18 @@
     }
     if (msg.revealed) {
       msg.revealed = false;
-      renderChatStream(false);
+      updateChatMessageNode(msg);
       return;
     }
     msg.revealed = true;
     if (!msg.isMe) markRemoteMessageSeen(msg);
-    renderChatStream(false);
+    updateChatMessageNode(msg);
     // Auto-hide revealed message after 5 seconds (single one-shot timer -> 0 background polling)
     msg.hideTimer = setTimeout(() => {
       msg.hideTimer = null;
       if (msg.revealed) {
         msg.revealed = false;
-        renderChatStream(false);
+        updateChatMessageNode(msg);
       }
     }, 5000);
   }
@@ -2480,178 +2771,25 @@
   function renderChatStream(scrollToBottom = true) {
     if (!chatStreamEl) return;
     chatStreamEl.innerHTML = "";
+    chatNodeMap.clear();
+    emptyStateEl = null;
 
     if (chatHistory.length === 0 && (chatMaskOn || !remoteTypingName)) {
-      if (chatMaskOn) {
-        const welcome = document.createElement("div");
-        welcome.className = "gemini-welcome";
-        welcome.innerHTML =
-          '<h2 class="gemini-welcome-title">Xin chào</h2><p class="gemini-welcome-sub">Tôi có thể giúp gì cho dữ liệu của bạn hôm nay?</p>';
-        chatStreamEl.appendChild(welcome);
-      } else {
-        const empty = document.createElement("div");
-        empty.className = "chat-empty-state";
-        empty.textContent = "Chưa có tin nhắn nào · Không lưu lịch sử trên máy chủ";
-        chatStreamEl.appendChild(empty);
-      }
+      ensureEmptyStateNode();
       return;
     }
 
+    const frag = document.createDocumentFragment();
     for (const msg of chatHistory) {
-      if (chatMaskOn) {
-        const turn = document.createElement("div");
-        turn.className = `g-turn${msg.isMe ? " is-me" : ""}${msg.revealed ? " is-revealed" : ""}`;
-        const displayText = msg.revealed ? msg.realText : msg.fakeText;
-
-        if (msg.isMe) {
-          const pill = document.createElement("div");
-          pill.className = "g-prompt-pill";
-          if (msg.revealed) {
-            if (msg.realText) {
-              const txt = document.createElement("div");
-              txt.textContent = msg.realText;
-              pill.appendChild(txt);
-            }
-            if (msg.imageUrl) {
-              const img = document.createElement("img");
-              img.className = "chat-img-thumb";
-              img.src = msg.imageUrl;
-              img.alt = "Ảnh đã gửi";
-              img.addEventListener("click", (e) => {
-                e.stopPropagation();
-                openImageLightbox(msg.imageUrl);
-              });
-              pill.appendChild(img);
-            }
-          } else {
-            pill.textContent = msg.fakeText;
-          }
-          if (maskOpts.maskSeen) {
-            const seenDot = document.createElement("span");
-            seenDot.className = `g-seen-dot${msg.seen ? " is-seen" : ""}`;
-            pill.appendChild(seenDot);
-          }
-          turn.appendChild(pill);
-        } else {
-          const block = document.createElement("div");
-          block.className = "g-ai-block";
-          if (msg.revealed) {
-            if (msg.realText) {
-              const p = document.createElement("p");
-              p.className = "g-ai-p";
-              p.textContent = msg.realText;
-              block.appendChild(p);
-            }
-            if (msg.imageUrl) {
-              const img = document.createElement("img");
-              img.className = "chat-img-thumb";
-              img.src = msg.imageUrl;
-              img.alt = "Ảnh nhận được";
-              img.addEventListener("click", (e) => {
-                e.stopPropagation();
-                openImageLightbox(msg.imageUrl);
-              });
-              block.appendChild(img);
-            } else if (msg.pendingImage) {
-              const pending = document.createElement("div");
-              pending.className = "chat-img-pending";
-              pending.textContent = "Đang tải lại ảnh...";
-              block.appendChild(pending);
-            }
-          } else {
-            const tpl = msg.fakeText;
-            if (tpl && typeof tpl === "object") {
-              const p1 = document.createElement("p");
-              p1.className = "g-ai-p";
-              const strong = document.createElement("strong");
-              strong.textContent = `${tpl.lead} `;
-              p1.append(strong, document.createTextNode(tpl.body));
-              block.appendChild(p1);
-
-              if (tpl.intro) {
-                const p2 = document.createElement("p");
-                p2.className = "g-ai-p";
-                p2.textContent = tpl.intro;
-                block.appendChild(p2);
-              }
-              if (Array.isArray(tpl.bullets) && tpl.bullets.length > 0) {
-                const ul = document.createElement("ul");
-                ul.className = "g-ai-list";
-                for (const [bTitle, bText] of tpl.bullets) {
-                  const li = document.createElement("li");
-                  li.className = "g-ai-li";
-                  const bStrong = document.createElement("strong");
-                  bStrong.textContent = `${bTitle} `;
-                  li.append(bStrong, document.createTextNode(bText));
-                  ul.appendChild(li);
-                }
-                block.appendChild(ul);
-              }
-            } else {
-              const p = document.createElement("p");
-              p.className = "g-ai-p";
-              p.textContent = String(tpl || "");
-              block.appendChild(p);
-            }
-            const actions = document.createElement("div");
-            actions.className = "g-ai-actions";
-            actions.innerHTML = SVG_GEMINI_ACTIONS;
-            block.appendChild(actions);
-          }
-          turn.appendChild(block);
-        }
-
-        turn.addEventListener("click", () => toggleChatMessageReveal(msg.id));
-        chatStreamEl.appendChild(turn);
-      } else {
-        const bubble = document.createElement("div");
-        bubble.className = `c-msg${msg.isMe ? " is-me" : ""}`;
-        const meta = document.createElement("div");
-        meta.className = "c-msg-meta";
-        meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}`;
-        bubble.appendChild(meta);
-        if (msg.realText) {
-          const body = document.createElement("div");
-          body.textContent = msg.realText;
-          bubble.appendChild(body);
-        }
-        if (msg.imageUrl) {
-          const img = document.createElement("img");
-          img.className = "chat-img-thumb";
-          img.src = msg.imageUrl;
-          img.alt = "Ảnh trong phòng";
-          img.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openImageLightbox(msg.imageUrl);
-          });
-          bubble.appendChild(img);
-        } else if (msg.pendingImage) {
-          const pending = document.createElement("div");
-          pending.className = "chat-img-pending";
-          pending.textContent = "Đang tải lại ảnh...";
-          bubble.appendChild(pending);
-        }
-        chatStreamEl.appendChild(bubble);
-        if (msg.isMe && msg.seen) {
-          const seenBelow = document.createElement("div");
-          seenBelow.className = "c-seen-below";
-          seenBelow.textContent = "Đã xem";
-          chatStreamEl.appendChild(seenBelow);
-        }
-      }
+      const node = buildChatMessageNode(msg, false);
+      chatNodeMap.set(msg.id, node);
+      frag.appendChild(node);
     }
-
-    if (!chatMaskOn && remoteTypingName) {
-      const tb = document.createElement("div");
-      tb.className = "typing-bubble";
-      tb.setAttribute("aria-label", "Đang nhập");
-      tb.innerHTML =
-        '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
-      chatStreamEl.appendChild(tb);
-    }
+    chatStreamEl.appendChild(frag);
+    syncTypingBubbleNode();
 
     if (scrollToBottom) {
-      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+      scrollChatToBottom(false);
     }
   }
 
@@ -2662,7 +2800,8 @@
       if (imageUrl && !existing.imageUrl) {
         existing.imageUrl = imageUrl;
         existing.pendingImage = false;
-        renderChatStream(opts.scroll !== false);
+        updateChatMessageNode(existing);
+        if (opts.scroll !== false && isChatNearBottom()) scrollChatToBottom(false);
       }
       return existing;
     }
@@ -2689,10 +2828,15 @@
     chatHistory.push(entry);
     if (chatHistory.length > 100) {
       const removed = chatHistory.shift();
-      if (removed && removed.hideTimer) clearTimeout(removed.hideTimer);
+      if (removed) {
+        if (removed.hideTimer) clearTimeout(removed.hideTimer);
+        const oldNode = chatNodeMap.get(removed.id);
+        if (oldNode && oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
+        chatNodeMap.delete(removed.id);
+      }
     }
     if (!opts.skipRender) {
-      renderChatStream(opts.scroll !== false);
+      appendChatMessageNode(entry);
     }
     return entry;
   }
@@ -2722,24 +2866,21 @@
 
   function handleRemoteSeen(msgIds) {
     const set = new Set(msgIds);
-    let changed = false;
     for (const m of chatHistory) {
       if (m.isMe && !m.seen && set.has(m.remoteId)) {
         m.seen = true;
-        changed = true;
+        updateChatMessageNode(m);
       }
     }
-    if (changed) renderChatStream(false);
   }
 
-  // Typing indicator: iMessage-style 3-dot bouncing bubble in Normal Chat ONLY (never shown in Mask AI)
+  // Typing indicator: iMessage-style 3-dot bouncing bubble in Normal Chat ONLY (zero re-render of messages)
   let remoteTypingName = "";
   let remoteTypingTimer = null;
   let lastTypingSentAt = 0;
 
   function renderTypingBar() {
-    if (!chatOpen || chatMaskOn) return;
-    renderChatStream(true);
+    syncTypingBubbleNode();
   }
 
   function clearRemoteTyping() {
@@ -2879,9 +3020,6 @@
         if (removed && removed.hideTimer) clearTimeout(removed.hideTimer);
       }
       renderChatStream(true);
-      if (!chatOpen && hasRemote && chatUnreadDot) {
-        chatUnreadDot.classList.remove("hidden");
-      }
     }
   }
 
@@ -2893,7 +3031,7 @@
     let bucket = incomingSyncImages.get(imgId);
     if (!bucket) {
       bucket = {
-        name: name || "Người kia",
+        name: name || "Thành viên",
         deviceId: deviceId || "",
         timeStr: timeStr || "",
         createdAt: Number(createdAt) || Date.now(),
@@ -2905,7 +3043,15 @@
       incomingSyncImages.set(imgId, bucket);
     }
     clearTimeout(bucket.timer);
-    bucket.timer = setTimeout(() => incomingSyncImages.delete(imgId), 45000);
+    bucket.timer = setTimeout(() => {
+      incomingSyncImages.delete(imgId);
+      const stale = chatHistory.find((m) => m.remoteId === imgId && m.pendingImage && !m.imageUrl);
+      if (stale) {
+        stale.pendingImage = false;
+        if (!stale.realText) stale.realText = "[Ảnh không tải được]";
+        updateChatMessageNode(stale);
+      }
+    }, 45000);
     if (bucket.parts[idx] === undefined) {
       bucket.parts[idx] = String(chunk);
       bucket.received++;
@@ -2919,7 +3065,8 @@
       if (existing) {
         existing.imageUrl = dataUrl;
         existing.pendingImage = false;
-        renderChatStream(true);
+        updateChatMessageNode(existing);
+        if (isChatNearBottom()) scrollChatToBottom(false);
       } else {
         const isMe = Boolean(bucket.deviceId && bucket.deviceId === localDeviceId);
         addChatMessage(
@@ -2977,12 +3124,6 @@
       }
       if (document.hidden) {
         showAndroidBackgroundNotification(displayName, "Đã gửi một hình ảnh");
-      }
-      if (!chatOpen) {
-        if (chatUnreadDot) chatUnreadDot.classList.remove("hidden");
-        if (!document.hidden && !maskActive) {
-          showToast(`Ảnh mới từ ${displayName}`);
-        }
       }
     }
   }
@@ -3208,6 +3349,9 @@
     const showMic = chatMaskOn && !hasText;
     geminiMicSvg.classList.toggle("hidden", !showMic);
     chatSendSvg.classList.toggle("hidden", showMic);
+    if (chatSendBtn) {
+      chatSendBtn.classList.toggle("has-text", hasText && !chatMaskOn);
+    }
   }
 
   // Android-only Normal Chat keyboard viewport sync (leaves AI Mask & iOS Safari completely untouched)
@@ -3255,24 +3399,14 @@
     if (chatHeaderAi) chatHeaderAi.classList.toggle("hidden", !chatMaskOn);
     if (chatMaskBtn) chatMaskBtn.setAttribute("aria-pressed", String(chatMaskOn));
     if (maskToggleBtn && chatOpen) maskToggleBtn.setAttribute("aria-pressed", String(chatMaskOn));
-    if (chatInput) chatInput.placeholder = chatMaskOn ? "Hỏi Gemini" : "Nhắn tin...";
+    if (chatInput) chatInput.placeholder = chatMaskOn ? "Hỏi Gemini" : "Tin nhắn...";
     syncComposerIcons();
-    renderTypingBar();
     if (chatOpen) {
-      document.title = chatMaskOn ? "Gemini" : "Gọi thoại";
+      document.title = chatMaskOn ? "Gemini" : "Workspace";
       if (!chatMaskOn) markAllNormalVisibleSeen();
     }
     syncAndroidNormalChatViewport(true);
     renderChatStream(true);
-  }
-
-  function openInCallChat() {
-    if (!inCall || !chatView) return;
-    chatOpen = true;
-    callView.classList.add("hidden");
-    chatView.classList.remove("hidden");
-    if (chatUnreadDot) chatUnreadDot.classList.add("hidden");
-    setChatMask(chatMaskOn);
   }
 
   function saveMaskOpts() {
@@ -3317,23 +3451,14 @@
   }
 
   function closeInCallChat() {
-    if (!chatOpen) return;
-    chatOpen = false;
-    toggleMaskSettingsSheet(false);
-    closeImageLightbox();
-    closeCamPopup();
-    clearTempUnmaskTimer();
-    hideAllRevealedMessages();
-    document.body.classList.remove("is-chat-ai");
-    syncAndroidNormalChatViewport(false);
-    if (chatView) chatView.classList.add("hidden");
-    if (inCall) callView.classList.remove("hidden");
-    if (maskToggleBtn) maskToggleBtn.setAttribute("aria-pressed", String(maskActive));
-    document.title = maskActive ? "AI Acoustic Training" : "Gọi thoại";
+    // Unified single-screen workspace: exiting AI Mask returns cleanly to the sleek dark iOS workspace
+    if (chatMaskOn) {
+      setChatMask(false);
+    }
   }
 
   function resetInCallChat() {
-    chatOpen = false;
+    chatOpen = true;
     chatMaskOn = false;
     toggleMaskSettingsSheet(false);
     closeImageLightbox();
@@ -3348,20 +3473,25 @@
     incomingSyncImages.clear();
     recentSyncReplies.clear();
     chatHistory = [];
+    chatNodeMap.clear();
     qaCursor = -1;
     pendingReplyPair = null;
     document.body.classList.remove("is-chat-ai");
     syncAndroidNormalChatViewport(false);
     if (chatView) {
       chatView.classList.remove("is-ai-mask");
-      chatView.classList.add("hidden");
+      chatView.classList.remove("hidden");
     }
-    if (chatUnreadDot) chatUnreadDot.classList.add("hidden");
-    if (chatInput) chatInput.value = "";
+    if (chatHeaderNormal) chatHeaderNormal.classList.remove("hidden");
+    if (chatHeaderAi) chatHeaderAi.classList.add("hidden");
+    if (chatInput) {
+      chatInput.value = "";
+      chatInput.placeholder = "Tin nhắn...";
+    }
+    syncComposerIcons();
+    renderChatStream(false);
   }
 
-  if (openChatBtn) openChatBtn.addEventListener("click", openInCallChat);
-  if (chatBackBtn) chatBackBtn.addEventListener("click", closeInCallChat);
   if (chatMaskBtn) chatMaskBtn.addEventListener("click", () => setChatMask(!chatMaskOn));
   if (geminiMenuBtn) geminiMenuBtn.addEventListener("click", () => toggleMaskSettingsSheet());
   if (geminiPanicBtn) geminiPanicBtn.addEventListener("click", hideAllRevealedMessages);
@@ -3444,6 +3574,7 @@
 
   async function showAndroidBackgroundNotification(senderName, messageText) {
     if (isIOS || !isAndroid || !document.hidden) return;
+    if (maskActive || (chatOpen && chatMaskOn)) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
 
     const cleanName = (senderName || "Người kia").trim();
@@ -3486,17 +3617,29 @@
 
   function recoverConnections(tryMic = false) {
     if (!inCall) return;
+    if (signaling && typeof signaling.ensureConnected === "function") {
+      signaling.ensureConnected();
+    }
     if (micAudioCtx && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed") {
       micAudioCtx.resume().catch(() => {});
     }
     if (tryMic && !getRawAudioTrack() && !userMuted) {
-      syncMicHardware(false);
+      syncMicHardware(true);
     } else {
       updateMicGain();
     }
     for (const peer of peers.values()) {
+      applySpeakerSettingsToElement(peer.audioEl);
       if (peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
-        peer.audioEl.play().catch(() => {});
+        peer.audioEl
+          .play()
+          .then(() => {
+            audioInterrupted = false;
+            unlockAudioBtn.classList.add("hidden");
+          })
+          .catch(() => {
+            if (speakerOn) unlockAudioBtn.classList.remove("hidden");
+          });
       }
       const st = peer.pc.connectionState || peer.pc.iceConnectionState;
       const ice = peer.pc.iceConnectionState;
@@ -3542,29 +3685,41 @@
     maskActive = Boolean(on);
     if (privacyMask) privacyMask.classList.toggle("hidden", !maskActive);
     if (maskToggleBtn) maskToggleBtn.setAttribute("aria-pressed", String(maskActive));
-    document.title = maskActive ? "AI Acoustic Training" : "Gọi thoại";
+    document.title = maskActive ? "AI Acoustic Training" : (chatMaskOn ? "Gemini" : "Workspace");
     syncUiTimers();
   }
 
   if (maskToggleBtn) {
     maskToggleBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (chatOpen) {
-        setChatMask(!chatMaskOn);
-      } else {
-        setPrivacyMask(!maskActive);
-      }
+      setChatMask(!chatMaskOn);
     });
   }
 
   document.addEventListener("visibilitychange", syncUiTimers);
   window.addEventListener("online", () => recoverConnections(true));
+  window.addEventListener("focus", () => {
+    if (inCall && !document.hidden) recoverConnections(true);
+  });
   window.addEventListener("pageshow", () => {
     if (inCall) recoverConnections(true);
   });
+  document.addEventListener(
+    "click",
+    () => {
+      if (!inCall) return;
+      if (audioInterrupted) {
+        unlockAudioPlayback();
+      }
+      if (micNeedsGesture && !userMuted && !getRawAudioTrack()) {
+        syncMicHardware(true);
+      }
+    },
+    { passive: true }
+  );
 
   // In iOS Home Screen PWA (standalone), swiping home fires pagehide;
-  // do NOT tear down the live call on persisted/PWA pagehide so background audio can stay alive.
+  // do NOT tear down the live session on persisted/PWA pagehide so background audio can stay alive.
   window.addEventListener("pagehide", (ev) => {
     closeCamPopup();
     if (ev.persisted || (isIOS && isStandalonePWA)) return;
@@ -3572,66 +3727,14 @@
     removeAllPeers();
   });
 
-  // Recent rooms (1-tap quick join in lobby)
-  const RECENT_ROOMS_KEY = "voicelite_recent_rooms";
-
-  function loadRecentRooms() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(RECENT_ROOMS_KEY) || "[]");
-      if (!Array.isArray(parsed)) return [];
-      return parsed.map((c) => sanitizeRoom(String(c))).filter(Boolean).slice(0, 3);
-    } catch (_) {
-      return [];
-    }
-  }
-
-  function saveRecentRoom(code) {
-    const clean = sanitizeRoom(code);
-    if (!clean) return;
-    const list = [clean, ...loadRecentRooms().filter((c) => c !== clean)].slice(0, 3);
-    try {
-      localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list));
-    } catch (_) {}
-    renderRecentRooms();
-  }
-
-  function renderRecentRooms() {
-    if (!recentRoomsWrap || !recentRoomsList) return;
-    const list = loadRecentRooms();
-    recentRoomsList.innerHTML = "";
-    if (list.length === 0) {
-      recentRoomsWrap.classList.add("hidden");
-      return;
-    }
-    recentRoomsWrap.classList.remove("hidden");
-    for (const code of list) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "recent-room-btn";
-      btn.innerHTML = `${SVG_PHONE_SM}<span></span>`;
-      btn.querySelector("span").textContent = code;
-      btn.addEventListener("click", () => {
-        roomInput.value = code;
-        updateJoinBtnText();
-        joinRoom();
-      });
-      recentRoomsList.appendChild(btn);
-    }
-  }
-
-  if (clearRecentBtn) {
-    clearRecentBtn.addEventListener("click", () => {
-      try {
-        localStorage.removeItem(RECENT_ROOMS_KEY);
-      } catch (_) {}
-      renderRecentRooms();
-    });
-  }
-
-  // Init
+  // Init (auto-connects directly into the shared workspace on load, speaker strictly OFF)
   async function init() {
-    const savedName = localStorage.getItem("voicelite_name");
-    if (savedName) nameInput.value = savedName;
+    let savedName = "";
+    try {
+      savedName = localStorage.getItem("voicelite_name") || "";
+    } catch (_) {}
+    myName = savedName.trim() || "Thành viên";
+    if (nameInput) nameInput.value = savedName;
 
     try {
       const savedEc = localStorage.getItem("voicelite_ec");
@@ -3654,24 +3757,22 @@
     } catch (_) {}
     syncMaskOptsUI();
 
-    const initialRoom = parseInitialRoom();
-    if (initialRoom) roomInput.value = initialRoom;
-    updateJoinBtnText();
-    renderRecentRooms();
-
     if (isIOS) {
-      iosVolumeNote.classList.remove("hidden");
+      if (iosVolumeNote) iosVolumeNote.classList.remove("hidden");
       if (volumeSliderRow) volumeSliderRow.classList.add("hidden");
       if (volumeLabelRow) volumeLabelRow.classList.add("hidden");
     } else if (volumeSlider) {
       volumeSlider.value = String(Math.round(speakerVolume * 100));
     }
     applySpeakerSettingsAllPeers();
+    syncMicControlsUI();
+    syncComposerIcons();
+    renderChatStream(false);
     refreshAudioDevices();
 
     if (!window.isSecureContext) {
       showSystemBanner(
-        "Cảnh báo: Bạn đang mở bằng HTTP thường. Trên iOS & Android cần mở bằng HTTPS (như link Vercel) mới bật được micro."
+        "Cảnh báo: Bạn đang mở bằng HTTP thường. Trên iOS & Android cần mở bằng HTTPS để dùng micro."
       );
     }
 
@@ -3686,20 +3787,24 @@
 
     if (appConfig.mode === "supabase") {
       if (backendDot) backendDot.className = "status-dot-sm ok";
-      backendBadge.textContent = appConfig.hasTurn
-        ? "Sẵn sàng · v40 · TURN"
-        : "Sẵn sàng · v40 · STUN";
+      if (backendBadge) {
+        backendBadge.textContent = appConfig.hasTurn
+          ? "Sẵn sàng · v42 · TURN"
+          : "Sẵn sàng · v42 · STUN";
+      }
+      joinRoom();
     } else if (appConfig.mode === "unconfigured") {
       if (backendDot) backendDot.className = "status-dot-sm warn";
-      backendBadge.textContent = "Chưa cấu hình máy chủ";
+      if (backendBadge) backendBadge.textContent = "Chưa cấu hình máy chủ";
       const missing = (appConfig.missing || ["SUPABASE_URL", "SUPABASE_ANON_KEY"]).join(", ");
       showSystemBanner(
         `Chưa có biến môi trường trên Vercel: ${missing}. Hãy thêm trong Vercel Project Settings -> Environment Variables rồi Redeploy.`
       );
-      joinBtn.disabled = true;
+      if (callStatusText) callStatusText.textContent = "Chưa cấu hình máy chủ";
     } else {
       if (backendDot) backendDot.className = "status-dot-sm ok";
-      backendBadge.textContent = "Máy chủ cục bộ sẵn sàng";
+      if (backendBadge) backendBadge.textContent = "Máy chủ cục bộ sẵn sàng";
+      joinRoom();
     }
   }
 

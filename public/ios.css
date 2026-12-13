@@ -769,9 +769,255 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) {
   min-height: 0;
 }
 
+body.android-chat-normal .chat-screen:not(.is-ai-mask) .ws-top,
 body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-top {
-  margin-top: 4px;
+  margin-top: 2px;
   flex-shrink: 0;
+}
+
+/* Luxury Dark iOS Workspace Header (Normal Mode ONLY - AI Mask stays pure Gemini) */
+.ws-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 8px 2px 12px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.ws-status-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ws-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #636366;
+  flex-shrink: 0;
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.ws-dot.ok {
+  background: #30d158;
+  box-shadow: 0 0 8px rgba(48, 209, 88, 0.5);
+}
+
+.ws-dot.warn {
+  background: #ffd60a;
+  box-shadow: 0 0 8px rgba(255, 214, 10, 0.45);
+}
+
+.ws-status-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ws-title {
+  font-size: 0.98rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: #f5f5f7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-sub {
+  font-size: 0.72rem;
+  color: #8e8e93;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.ws-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.ws-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(28, 28, 30, 0.92);
+  border: 0.5px solid rgba(255, 255, 255, 0.09);
+  color: #e5e5ea;
+  display: grid;
+  place-items: center;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.ws-icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ws-icon-btn:active {
+  transform: scale(0.9);
+}
+
+.ws-icon-btn.is-inverted {
+  background: #f5f5f7;
+  color: #000000;
+  border-color: transparent;
+}
+
+.ws-icon-btn.is-muted-mic {
+  background: rgba(255, 59, 48, 0.16);
+  border-color: rgba(255, 59, 48, 0.35);
+  color: #ff453a;
+}
+
+.ws-mask-pill {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.92);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  color: #f5f5f7;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+
+.ws-mask-pill:active {
+  transform: scale(0.94);
+  background: #2c2c2e;
+}
+
+@media (max-width: 390px) {
+  .ws-actions {
+    gap: 5px;
+  }
+  .ws-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .ws-mask-pill {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 0.74rem;
+  }
+}
+
+.ws-inline-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ws-inline-prompts:empty {
+  display: none;
+}
+
+.ws-prompt-pill {
+  margin-top: 8px;
+  align-self: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.95);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  color: #f5f5f7;
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.ws-prompt-pill:active {
+  transform: scale(0.96);
+  background: #2c2c2e;
+}
+
+.chat-screen.is-ai-mask .ws-inline-prompts,
+.chat-screen.is-ai-mask .scroll-bottom-pill {
+  display: none !important;
+}
+
+.scroll-bottom-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 66px;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.94);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  color: #f5f5f7;
+  font-size: 0.78rem;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  z-index: 15;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform 0.16s ease, opacity 0.2s ease;
+}
+
+.scroll-bottom-pill:active {
+  transform: translateX(-50%) scale(0.95);
+}
+
+.sheet-text-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  background: #1c1c1e;
+  color: #f5f5f7;
+  font-size: 16px;
+  outline: none;
+}
+
+.sheet-text-input:focus {
+  border-color: rgba(10, 132, 255, 0.7);
+}
+
+.sheet-session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sheet-session-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.sheet-session-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f7;
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.sheet-session-btn:active {
+  transform: scale(0.95);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.sheet-session-btn.is-disconnected {
+  background: rgba(10, 132, 255, 0.22);
+  color: #64b5ff;
 }
 
 body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
@@ -901,15 +1147,39 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   background: #1b1c1d;
 }
 
-/* Message stream */
+/* Message stream (smooth native touch scroll + zero overscroll bounce leak) */
 .chat-stream {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 2px;
+  gap: 8px;
+  padding: 14px 2px 12px;
+}
+
+@keyframes iosMsgPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.c-msg-wrap {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.c-msg-wrap.is-entering,
+.g-turn.is-entering {
+  animation: iosMsgPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .chat-screen.is-ai-mask .chat-stream {
@@ -945,34 +1215,37 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   margin: 0;
 }
 
-/* Normal chat bubbles (Mask OFF) */
+/* Normal chat bubbles (Luxury iOS Dark OLED) */
 .c-msg {
   max-width: 82%;
-  padding: 9px 13px;
-  border-radius: 16px;
-  background: var(--surface);
-  color: var(--text);
+  padding: 10px 14px;
+  border-radius: 20px 20px 20px 6px;
+  background: #1c1c1e;
+  border: 0.5px solid rgba(255, 255, 255, 0.06);
+  color: #f5f5f7;
   font-size: 0.94rem;
-  line-height: 1.4;
+  line-height: 1.42;
   word-break: break-word;
   align-self: flex-start;
   text-align: left;
 }
 
 .c-msg.is-me {
-  background: var(--green);
+  border-radius: 20px 20px 6px 20px;
+  background: linear-gradient(180deg, #1b8dff 0%, #0a84ff 100%);
+  border-color: transparent;
   color: #ffffff;
   align-self: flex-end;
 }
 
 .c-msg-meta {
-  font-size: 0.7rem;
-  color: var(--text-2);
+  font-size: 0.69rem;
+  color: #8e8e93;
   margin-bottom: 3px;
 }
 
 .c-msg.is-me .c-msg-meta {
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.76);
 }
 
 /* Gemini AI Mask message layout (exact match to Gemini Dark mobile/web) */
@@ -1018,9 +1291,9 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 
 .c-seen-below {
   align-self: flex-end;
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   color: var(--text-3);
-  margin: -6px 4px 2px 0;
+  margin: 3px 4px 0 0;
 }
 
 .typing-bubble {
@@ -1243,7 +1516,7 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   object-fit: contain;
 }
 
-/* Composer */
+/* Composer (Luxury iOS Dark Glass) */
 .chat-composer {
   display: flex;
   align-items: center;
@@ -1257,11 +1530,17 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   height: 44px;
   padding: 0 16px;
   border-radius: 22px;
-  border: 0.5px solid var(--hairline);
-  background: var(--surface);
-  color: var(--text);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(28, 28, 30, 0.92);
+  color: #f5f5f7;
   font-size: 16px;
   outline: none;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.chat-composer-input:focus {
+  border-color: rgba(10, 132, 255, 0.55);
+  background: #1c1c1e;
 }
 
 .chat-composer-input::placeholder {
@@ -1269,18 +1548,24 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 }
 
 .chat-composer-send {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  background: var(--green);
-  color: #ffffff;
+  background: #2c2c2e;
+  color: #8e8e93;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease;
+}
+
+.chat-composer-send.has-text {
+  background: #0a84ff;
+  color: #ffffff;
 }
 
 .chat-composer-send:active {
-  opacity: 0.85;
+  transform: scale(0.9);
 }
 
 .chat-screen.is-ai-mask .chat-composer {
@@ -1307,7 +1592,8 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   font-size: 15px;
 }
 
-.chat-screen.is-ai-mask .chat-composer-send {
+.chat-screen.is-ai-mask .chat-composer-send,
+.chat-screen.is-ai-mask .chat-composer-send.has-text {
   width: 40px;
   height: 40px;
   background: transparent;
@@ -1325,6 +1611,28 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   z-index: 60;
 }
 
+@keyframes iosSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes iosAlertPop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .ios-alert {
   width: 100%;
   max-width: 280px;
@@ -1332,6 +1640,7 @@ body.android-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   border-radius: 14px;
   overflow: hidden;
   text-align: center;
+  animation: iosAlertPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ios-alert-body {
