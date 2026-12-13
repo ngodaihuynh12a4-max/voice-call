@@ -3355,10 +3355,44 @@
   }
 
   // Mobile (iOS Safari + Android Chrome) Normal Chat Messenger-style viewport sync (AI Mask stays untouched)
+  let lastMobileVvh = 0;
+  let lastChatClientH = 0;
+  let pinChatToBottom = true;
+
+  function forcePinChatBottom() {
+    if (!chatStreamEl || chatMaskOn) return;
+    chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+    hideScrollBottomPill();
+  }
+
+  if (chatStreamEl) {
+    chatStreamEl.addEventListener(
+      "scroll",
+      () => {
+        pinChatToBottom = isChatNearBottom();
+      },
+      { passive: true }
+    );
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => {
+        if (!chatStreamEl || chatMaskOn) return;
+        const ch = chatStreamEl.clientHeight;
+        const shrunk = lastChatClientH > 0 && ch < lastChatClientH;
+        lastChatClientH = ch;
+        if (shrunk && (pinChatToBottom || document.activeElement === chatInput)) {
+          forcePinChatBottom();
+          requestAnimationFrame(forcePinChatBottom);
+        }
+      });
+      ro.observe(chatStreamEl);
+    }
+  }
+
   function syncAndroidNormalChatViewport(scrollBottom = false) {
     if (!isMobile) return;
     const active = Boolean(chatOpen && !chatMaskOn);
     if (!active) {
+      lastMobileVvh = 0;
       document.body.classList.remove("mobile-chat-normal", "kb-open");
       document.documentElement.style.removeProperty("--vvh");
       document.documentElement.style.removeProperty("--vvt");
@@ -3368,6 +3402,9 @@
     const h = Math.max(200, Math.round(vv ? vv.height : window.innerHeight));
     const top = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
     const kbOpen = Boolean(vv && window.innerHeight - vv.height > 120);
+    const heightShrunk = lastMobileVvh > 0 && h < lastMobileVvh;
+    lastMobileVvh = h;
+
     document.documentElement.style.setProperty("--vvh", `${h}px`);
     document.documentElement.style.setProperty("--vvt", `${top}px`);
     document.body.classList.add("mobile-chat-normal");
@@ -3375,10 +3412,15 @@
     if (isAndroid && window.scrollY !== 0) {
       window.scrollTo(0, 0);
     }
-    if (scrollBottom && chatStreamEl) {
-      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+    const shouldPin =
+      scrollBottom ||
+      heightShrunk ||
+      (kbOpen && (pinChatToBottom || document.activeElement === chatInput));
+    if (shouldPin && chatStreamEl) {
+      forcePinChatBottom();
       requestAnimationFrame(() => {
-        if (chatStreamEl) chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+        forcePinChatBottom();
+        requestAnimationFrame(forcePinChatBottom);
       });
     }
   }
@@ -3386,7 +3428,9 @@
   if (isMobile) {
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", () => syncAndroidNormalChatViewport(true));
-      window.visualViewport.addEventListener("scroll", () => syncAndroidNormalChatViewport(false));
+      window.visualViewport.addEventListener("scroll", () =>
+        syncAndroidNormalChatViewport(pinChatToBottom || document.activeElement === chatInput)
+      );
     }
     window.addEventListener("resize", () => syncAndroidNormalChatViewport(true));
   }
@@ -3508,10 +3552,12 @@
     if (isMobile) {
       chatInput.addEventListener("focus", () => {
         if (!chatOpen || chatMaskOn) return;
+        pinChatToBottom = true;
         syncAndroidNormalChatViewport(true);
         setTimeout(() => syncAndroidNormalChatViewport(true), 80);
         setTimeout(() => syncAndroidNormalChatViewport(true), 220);
         setTimeout(() => syncAndroidNormalChatViewport(true), 380);
+        setTimeout(() => syncAndroidNormalChatViewport(true), 560);
       });
       chatInput.addEventListener("blur", () => {
         if (!chatOpen || chatMaskOn) return;
@@ -3793,8 +3839,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v43 · TURN"
-          : "Sẵn sàng · v43 · STUN";
+          ? "Sẵn sàng · v44 · TURN"
+          : "Sẵn sàng · v44 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
