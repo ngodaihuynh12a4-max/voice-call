@@ -96,6 +96,7 @@
   const optAutoRemaskMain = $("opt-auto-remask-main");
   const optPinkTheme = $("opt-pink-theme");
   const optMaskSeen = $("opt-mask-seen");
+  const optTempUnmask10s = $("opt-temp-unmask-10s");
   const imgLightbox = $("img-lightbox");
   const imgLightboxImg = $("img-lightbox-img");
   const toastEl = $("toast");
@@ -169,6 +170,7 @@
   let maskOpts = {
     autoRemask: false,
     maskSeen: false,
+    tempUnmask10s: false,
   };
 
   const SVG_GEMINI_ACTIONS =
@@ -3896,6 +3898,7 @@
     if (optAutoRemask) optAutoRemask.checked = Boolean(maskOpts.autoRemask);
     if (optAutoRemaskMain) optAutoRemaskMain.checked = Boolean(maskOpts.autoRemask);
     if (optMaskSeen) optMaskSeen.checked = Boolean(maskOpts.maskSeen);
+    if (optTempUnmask10s) optTempUnmask10s.checked = Boolean(maskOpts.tempUnmask10s);
   }
 
   function toggleMaskSettingsSheet(forceOpen) {
@@ -3930,6 +3933,12 @@
       maskOpts.maskSeen = optMaskSeen.checked;
       saveMaskOpts();
       renderChatStream(false);
+    });
+  }
+  if (optTempUnmask10s) {
+    optTempUnmask10s.addEventListener("change", () => {
+      maskOpts.tempUnmask10s = optTempUnmask10s.checked;
+      saveMaskOpts();
     });
   }
 
@@ -3982,7 +3991,12 @@
   if (geminiPanicBtn) geminiPanicBtn.addEventListener("click", hideAllRevealedMessages);
   if (geminiNudgeBtn) geminiNudgeBtn.addEventListener("click", triggerAiMaskNudge);
   if (geminiBackBtn) geminiBackBtn.addEventListener("click", closeInCallChat);
-  if (geminiMoreBtn) geminiMoreBtn.addEventListener("click", () => temporarilyDisableChatMask(10));
+  if (geminiMoreBtn) {
+    geminiMoreBtn.addEventListener("click", () => {
+      if (!maskOpts.tempUnmask10s) return;
+      temporarilyDisableChatMask(10);
+    });
+  }
   if (chatInput) {
     chatInput.addEventListener("input", () => {
       syncComposerIcons();
@@ -4267,8 +4281,10 @@
       if (savedMask && typeof savedMask === "object") {
         maskOpts.autoRemask = Boolean(savedMask.autoRemask);
         maskOpts.maskSeen = Boolean(savedMask.maskSeen);
+        maskOpts.tempUnmask10s = Boolean(savedMask.tempUnmask10s);
       } else {
         maskOpts.autoRemask = false;
+        maskOpts.tempUnmask10s = false;
       }
     } catch (_) {}
     syncMaskOptsUI();
@@ -4305,8 +4321,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v51 · TURN"
-          : "Sẵn sàng · v51 · STUN";
+          ? "Sẵn sàng · v52 · TURN"
+          : "Sẵn sàng · v52 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
