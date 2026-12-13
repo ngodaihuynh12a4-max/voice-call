@@ -3372,10 +3372,26 @@
   let lastMobileVvh = 0;
   let lastChatClientH = 0;
   let pinChatToBottom = true;
+  let kbFocusTimers = [];
 
-  function forcePinChatBottom() {
+  function clearKbFocusTimers() {
+    for (const t of kbFocusTimers) clearTimeout(t);
+    kbFocusTimers = [];
+  }
+
+  function forcePinChatBottom(smooth = false) {
     if (!chatStreamEl || chatMaskOn) return;
-    chatStreamEl.scrollTop = 0;
+    if (smooth && typeof chatStreamEl.scrollTo === "function") {
+      chatStreamEl.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      chatStreamEl.scrollTop = 0;
+    }
+    const lastEl = chatListEl && chatListEl.lastElementChild;
+    if (lastEl && typeof lastEl.scrollIntoView === "function") {
+      try {
+        lastEl.scrollIntoView({ block: "end", behavior: smooth ? "smooth" : "auto" });
+      } catch (_) {}
+    }
     hideScrollBottomPill();
   }
 
@@ -3575,16 +3591,23 @@
       chatInput.addEventListener("focus", () => {
         if (!chatOpen || chatMaskOn) return;
         pinChatToBottom = true;
+        clearKbFocusTimers();
         syncAndroidNormalChatViewport(true);
-        setTimeout(() => syncAndroidNormalChatViewport(true), 80);
-        setTimeout(() => syncAndroidNormalChatViewport(true), 220);
-        setTimeout(() => syncAndroidNormalChatViewport(true), 380);
-        setTimeout(() => syncAndroidNormalChatViewport(true), 560);
+        kbFocusTimers.push(
+          setTimeout(() => syncAndroidNormalChatViewport(true), 150),
+          setTimeout(() => syncAndroidNormalChatViewport(true), 450),
+          setTimeout(() => {
+            if (!chatOpen || chatMaskOn) return;
+            syncAndroidNormalChatViewport(true);
+            forcePinChatBottom(true);
+          }, 1000)
+        );
       });
       chatInput.addEventListener("blur", () => {
+        clearKbFocusTimers();
         if (!chatOpen || chatMaskOn) return;
-        setTimeout(() => syncAndroidNormalChatViewport(false), 100);
-        setTimeout(() => syncAndroidNormalChatViewport(false), 260);
+        setTimeout(() => syncAndroidNormalChatViewport(false), 120);
+        setTimeout(() => syncAndroidNormalChatViewport(false), 300);
       });
     }
   }
@@ -3863,8 +3886,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v46 · TURN"
-          : "Sẵn sàng · v46 · STUN";
+          ? "Sẵn sàng · v47 · TURN"
+          : "Sẵn sàng · v47 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

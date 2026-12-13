@@ -802,9 +802,9 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
 .chat-list {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 8px;
   width: 100%;
-  min-height: 0;
 }
 
 .chat-list:has(.chat-empty-state),
