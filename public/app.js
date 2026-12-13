@@ -2159,7 +2159,7 @@
           showToast(`${peer.name || "Thành viên"} đã trực tuyến`);
         }
         syncMicHardware(false);
-        if (chatHistory.length === 0 && Date.now() - joinedRoomAt < 5000) {
+        if (Date.now() - joinedRoomAt < 5000) {
           requestRoomChatSync(peer.id);
         }
         setTimeout(() => {
@@ -2530,6 +2530,163 @@
     }
   }
 
+  // ==================== 24-HOUR INDEXEDDB CHAT PERSISTENCE & AUTO-EXPIRE ====================
+  const CHAT_DB_NAME = "voicelite_chat_db";
+  const CHAT_DB_STORE = "messages";
+  const CHAT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+  const MAX_CHAT_HISTORY = 300;
+  let chatDbPromise = null;
+
+  function openChatDb() {
+    if (chatDbPromise) return chatDbPromise;
+    if (typeof indexedDB === "undefined") return Promise.resolve(null);
+    chatDbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(CHAT_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(CHAT_DB_STORE)) {
+            db.createObjectStore(CHAT_DB_STORE, { keyPath: "remoteId" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return chatDbPromise;
+  }
+
+  function isMessageExpired24h(createdAt, now = Date.now()) {
+    const ts = Number(createdAt) || 0;
+    return ts > 0 && now - ts >= CHAT_TTL_MS;
+  }
+
+  function persistChatMessage(msg) {
+    if (!msg || !msg.remoteId || isMessageExpired24h(msg.createdAt)) return;
+    const record = {
+      remoteId: msg.remoteId,
+      roomId: roomId || DEFAULT_ROOM_ID,
+      senderName: msg.senderName || "Thành viên",
+      senderDeviceId: msg.senderDeviceId || "",
+      realText: msg.recalled ? "" : (msg.realText || ""),
+      imageUrl: msg.recalled ? "" : (msg.imageUrl || ""),
+      timeStr: msg.timeStr || "",
+      createdAt: Number(msg.createdAt) || Date.now(),
+      replyTo: msg.replyTo || null,
+      reactions: msg.reactions && typeof msg.reactions === "object" ? { ...msg.reactions } : {},
+      recalled: Boolean(msg.recalled),
+      seen: Boolean(msg.seen),
+      sentSeen: Boolean(msg.sentSeen),
+    };
+    openChatDb().then((db) => {
+      if (!db) return;
+      try {
+        const tx = db.transaction(CHAT_DB_STORE, "readwrite");
+        tx.objectStore(CHAT_DB_STORE).put(record);
+      } catch (_) {}
+    });
+  }
+
+  function deletePersistedMessages(remoteIds) {
+    if (!Array.isArray(remoteIds) || remoteIds.length === 0) return;
+    openChatDb().then((db) => {
+      if (!db) return;
+      try {
+        const tx = db.transaction(CHAT_DB_STORE, "readwrite");
+        const store = tx.objectStore(CHAT_DB_STORE);
+        for (const id of remoteIds) {
+          if (id) store.delete(id);
+        }
+      } catch (_) {}
+    });
+  }
+
+  async function loadPersistedChat24h(targetRoom) {
+    const db = await openChatDb();
+    if (!db) return;
+    const now = Date.now();
+    const roomKey = targetRoom || DEFAULT_ROOM_ID;
+    const allRecords = await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(CHAT_DB_STORE, "readonly");
+        const req = tx.objectStore(CHAT_DB_STORE).getAll();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => resolve([]);
+      } catch (_) {
+        resolve([]);
+      }
+    });
+
+    const expiredIds = [];
+    const valid = [];
+    for (const rec of allRecords) {
+      if (!rec || !rec.remoteId || isMessageExpired24h(rec.createdAt, now)) {
+        if (rec && rec.remoteId) expiredIds.push(rec.remoteId);
+        continue;
+      }
+      if ((rec.roomId || DEFAULT_ROOM_ID) === roomKey) {
+        valid.push(rec);
+      }
+    }
+    if (expiredIds.length > 0) {
+      deletePersistedMessages(expiredIds);
+    }
+
+    valid.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const trimmed = valid.slice(-MAX_CHAT_HISTORY);
+    for (const rec of trimmed) {
+      const isMe = Boolean(rec.senderDeviceId && rec.senderDeviceId === localDeviceId);
+      addChatMessage(
+        isMe ? myName : (rec.senderName || "Thành viên"),
+        rec.recalled ? "" : (rec.realText || ""),
+        isMe,
+        rec.recalled ? "" : (rec.imageUrl || ""),
+        rec.remoteId,
+        {
+          senderDeviceId: rec.senderDeviceId || "",
+          timeStr: rec.timeStr || "",
+          createdAt: rec.createdAt || now,
+          replyTo: rec.replyTo || null,
+          reactions: rec.reactions || {},
+          recalled: Boolean(rec.recalled),
+          seen: Boolean(rec.seen),
+          sentSeen: Boolean(rec.sentSeen || !isMe),
+          skipRender: true,
+          fromDb: true,
+        }
+      );
+    }
+    renderChatStream(true);
+  }
+
+  function pruneExpiredMessages24h() {
+    const now = Date.now();
+    const expiredIds = [];
+    let removedAny = false;
+    for (let i = chatHistory.length - 1; i >= 0; i--) {
+      const m = chatHistory[i];
+      if (isMessageExpired24h(m.createdAt, now)) {
+        chatHistory.splice(i, 1);
+        if (m.hideTimer) clearTimeout(m.hideTimer);
+        const node = chatNodeMap.get(m.id);
+        if (node && node.parentNode) node.parentNode.removeChild(node);
+        chatNodeMap.delete(m.id);
+        if (m.remoteId) expiredIds.push(m.remoteId);
+        removedAny = true;
+      }
+    }
+    if (expiredIds.length > 0) {
+      deletePersistedMessages(expiredIds);
+    }
+    if (removedAny && chatHistory.length === 0) {
+      ensureEmptyStateNode();
+    }
+  }
+
+  setInterval(pruneExpiredMessages24h, 5 * 60 * 1000);
+
   // ==================== 60FPS INCREMENTAL CHAT DOM ENGINE ====================
   const chatNodeMap = new Map(); // msg.id -> HTMLElement
   let typingNodeEl = null;
@@ -2704,6 +2861,7 @@
       delete msg.reactions[localDeviceId];
     }
     updateChatMessageNode(msg);
+    persistChatMessage(msg);
     if (signaling && typeof signaling.sendChatReact === "function") {
       signaling.sendChatReact(msg.remoteId, nextEmoji);
     }
@@ -2719,6 +2877,7 @@
       delete msg.reactions[actorDeviceId];
     }
     updateChatMessageNode(msg);
+    persistChatMessage(msg);
   }
 
   function recallLocalMessage(msg) {
@@ -2730,6 +2889,7 @@
     msg.reactions = {};
     if (replyTarget && replyTarget.remoteId === msg.remoteId) clearReplyTarget();
     updateChatMessageNode(msg);
+    persistChatMessage(msg);
     if (signaling && typeof signaling.sendChatRecall === "function") {
       signaling.sendChatRecall(msg.remoteId);
     }
@@ -2746,6 +2906,7 @@
     msg.reactions = {};
     if (replyTarget && replyTarget.remoteId === msg.remoteId) clearReplyTarget();
     updateChatMessageNode(msg);
+    persistChatMessage(msg);
   }
 
   function jumpToQuotedMessage(remoteId) {
@@ -3177,15 +3338,18 @@
     const rid = remoteId || generatePeerId();
     const existing = chatHistory.find((m) => m.remoteId === rid);
     if (existing) {
-      if (imageUrl && !existing.imageUrl) {
+      if (imageUrl && !existing.imageUrl && !existing.recalled) {
         existing.imageUrl = imageUrl;
         existing.pendingImage = false;
         updateChatMessageNode(existing);
+        persistChatMessage(existing);
         if (opts.scroll !== false && isChatNearBottom()) scrollChatToBottom(false);
       }
       return existing;
     }
-    const now = new Date();
+    const createdAt = Number(opts.createdAt) || Date.now();
+    if (isMessageExpired24h(createdAt)) return null;
+    const now = new Date(createdAt);
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
     const entry = {
@@ -3202,21 +3366,25 @@
       recalled: Boolean(opts.recalled),
       fakeText: pickFakeText(isMe),
       timeStr: opts.timeStr || `${hh}:${mm}`,
-      createdAt: Number(opts.createdAt) || Date.now(),
+      createdAt,
       revealed: false,
       seen: Boolean(opts.seen),
       sentSeen: Boolean(opts.sentSeen),
       hideTimer: null,
     };
     chatHistory.push(entry);
-    if (chatHistory.length > 100) {
+    if (chatHistory.length > MAX_CHAT_HISTORY) {
       const removed = chatHistory.shift();
       if (removed) {
         if (removed.hideTimer) clearTimeout(removed.hideTimer);
         const oldNode = chatNodeMap.get(removed.id);
         if (oldNode && oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
         chatNodeMap.delete(removed.id);
+        if (removed.remoteId) deletePersistedMessages([removed.remoteId]);
       }
+    }
+    if (!opts.fromDb) {
+      persistChatMessage(entry);
     }
     if (!opts.skipRender) {
       appendChatMessageNode(entry);
@@ -3228,6 +3396,7 @@
   function markRemoteMessageSeen(msg) {
     if (!msg || msg.isMe || msg.sentSeen || !msg.remoteId) return;
     msg.sentSeen = true;
+    persistChatMessage(msg);
     if (signaling && typeof signaling.sendChatSeen === "function") {
       signaling.sendChatSeen([msg.remoteId]);
     }
@@ -3239,6 +3408,7 @@
     for (const m of chatHistory) {
       if (!m.isMe && !m.sentSeen && m.remoteId) {
         m.sentSeen = true;
+        persistChatMessage(m);
         ids.push(m.remoteId);
       }
     }
@@ -3253,6 +3423,7 @@
       if (m.isMe && !m.seen && set.has(m.remoteId)) {
         m.seen = true;
         updateChatMessageNode(m);
+        persistChatMessage(m);
       }
     }
   }
@@ -3331,34 +3502,48 @@
   }
 
   function handleChatSyncReq(fromPeerId, knownIds) {
+    pruneExpiredMessages24h();
     if (!inCall || !fromPeerId || chatHistory.length === 0 || !signaling) return;
     const lastSent = recentSyncReplies.get(fromPeerId) || 0;
     if (Date.now() - lastSent < 2500) return;
     recentSyncReplies.set(fromPeerId, Date.now());
 
     const knownSet = new Set(Array.isArray(knownIds) ? knownIds : []);
-    const missing = chatHistory.slice(-100).filter((m) => m.remoteId && !knownSet.has(m.remoteId));
-    if (missing.length === 0) return;
+    const recentPool = chatHistory.slice(-MAX_CHAT_HISTORY).filter((m) => m.remoteId && !isMessageExpired24h(m.createdAt));
+    const missing = recentPool.filter((m) => !knownSet.has(m.remoteId));
+    // Also include recall/reaction state updates for messages the peer already holds in 24h storage
+    const metaUpdates = recentPool
+      .filter((m) => knownSet.has(m.remoteId) && (m.recalled || (m.reactions && Object.keys(m.reactions).length > 0)))
+      .map((m) => ({
+        remoteId: m.remoteId,
+        updateOnly: true,
+        recalled: Boolean(m.recalled),
+        reactions: m.reactions && typeof m.reactions === "object" ? m.reactions : {},
+      }));
+    if (missing.length === 0 && metaUpdates.length === 0) return;
 
-    // Limit synced full images to the 10 most recent image messages in this session
-    const imageMsgs = missing.filter((m) => Boolean(m.imageUrl));
-    const recentImages = imageMsgs.slice(-10);
+    // Limit synced full images to the 15 most recent missing image messages within 24h
+    const imageMsgs = missing.filter((m) => Boolean(!m.recalled && m.imageUrl));
+    const recentImages = imageMsgs.slice(-15);
     const recentImageIds = new Set(recentImages.map((m) => m.remoteId));
 
-    const payloadItems = missing.map((m) => ({
-      remoteId: m.remoteId,
-      senderName: m.senderName || "Thành viên",
-      senderDeviceId: m.senderDeviceId || "",
-      realText: m.recalled ? "" : (m.realText || ""),
-      timeStr: m.timeStr || "",
-      createdAt: m.createdAt || 0,
-      hasImage: Boolean(!m.recalled && m.imageUrl && recentImageIds.has(m.remoteId)),
-      staleImage: Boolean(!m.recalled && m.imageUrl && !recentImageIds.has(m.remoteId)),
-      replyTo: m.replyTo || null,
-      reactions: m.reactions && typeof m.reactions === "object" ? m.reactions : {},
-      recalled: Boolean(m.recalled),
-      seen: Boolean(m.seen),
-    }));
+    const payloadItems = [
+      ...missing.map((m) => ({
+        remoteId: m.remoteId,
+        senderName: m.senderName || "Thành viên",
+        senderDeviceId: m.senderDeviceId || "",
+        realText: m.recalled ? "" : (m.realText || ""),
+        timeStr: m.timeStr || "",
+        createdAt: m.createdAt || 0,
+        hasImage: Boolean(!m.recalled && m.imageUrl && recentImageIds.has(m.remoteId)),
+        staleImage: Boolean(!m.recalled && m.imageUrl && !recentImageIds.has(m.remoteId)),
+        replyTo: m.replyTo || null,
+        reactions: m.reactions && typeof m.reactions === "object" ? m.reactions : {},
+        recalled: Boolean(m.recalled),
+        seen: Boolean(m.seen),
+      })),
+      ...metaUpdates,
+    ];
 
     if (typeof signaling.sendChatSyncRes === "function") {
       signaling.sendChatSyncRes(fromPeerId, payloadItems);
@@ -3372,15 +3557,36 @@
     if (!inCall || !Array.isArray(items) || items.length === 0) return;
     clearTimeout(chatSyncRetryTimer);
     let added = 0;
-    let hasRemote = false;
 
     for (const item of items) {
       if (!item || !item.remoteId) continue;
+      if (item.updateOnly) {
+        const existing = chatHistory.find((m) => m.remoteId === item.remoteId);
+        if (!existing) continue;
+        let changed = false;
+        if (item.recalled && !existing.recalled) {
+          existing.recalled = true;
+          existing.realText = "";
+          existing.imageUrl = "";
+          existing.pendingImage = false;
+          existing.reactions = {};
+          changed = true;
+        } else if (!existing.recalled && item.reactions && typeof item.reactions === "object") {
+          existing.reactions = { ...(existing.reactions || {}), ...item.reactions };
+          changed = true;
+        }
+        if (changed) {
+          updateChatMessageNode(existing);
+          persistChatMessage(existing);
+        }
+        continue;
+      }
+      if (isMessageExpired24h(item.createdAt)) continue;
       if (chatHistory.some((m) => m.remoteId === item.remoteId)) continue;
       const isMe = Boolean(item.senderDeviceId && item.senderDeviceId === localDeviceId);
-      const text = item.staleImage && !item.realText ? "[Ảnh cũ trong phiên]" : (item.realText || "");
+      const text = item.staleImage && !item.realText ? "[Ảnh cũ trong 24h]" : (item.realText || "");
       addChatMessage(
-        isMe ? myName : (item.senderName || "Người kia"),
+        isMe ? myName : (item.senderName || "Thành viên"),
         text,
         isMe,
         "",
@@ -3399,14 +3605,16 @@
         }
       );
       added++;
-      if (!isMe) hasRemote = true;
     }
 
     if (added > 0) {
       chatHistory.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-      while (chatHistory.length > 100) {
+      while (chatHistory.length > MAX_CHAT_HISTORY) {
         const removed = chatHistory.shift();
-        if (removed && removed.hideTimer) clearTimeout(removed.hideTimer);
+        if (removed) {
+          if (removed.hideTimer) clearTimeout(removed.hideTimer);
+          if (removed.remoteId) deletePersistedMessages([removed.remoteId]);
+        }
       }
       renderChatStream(true);
     }
@@ -3452,10 +3660,13 @@
       if (!dataUrl.startsWith("data:image/")) return;
       const existing = chatHistory.find((m) => m.remoteId === imgId);
       if (existing) {
-        existing.imageUrl = dataUrl;
-        existing.pendingImage = false;
-        updateChatMessageNode(existing);
-        if (isChatNearBottom()) scrollChatToBottom(false);
+        if (!existing.recalled) {
+          existing.imageUrl = dataUrl;
+          existing.pendingImage = false;
+          updateChatMessageNode(existing);
+          persistChatMessage(existing);
+          if (isChatNearBottom()) scrollChatToBottom(false);
+        }
       } else {
         const isMe = Boolean(bucket.deviceId && bucket.deviceId === localDeviceId);
         addChatMessage(
@@ -3950,6 +4161,7 @@
   }
 
   function resetInCallChat() {
+    // 24h persistence mode: disconnecting does NOT wipe messages; only messages older than 24h auto-expire
     chatOpen = true;
     chatMaskOn = false;
     toggleMaskSettingsSheet(false);
@@ -3966,10 +4178,7 @@
     for (const b of incomingSyncImages.values()) clearTimeout(b.timer);
     incomingSyncImages.clear();
     recentSyncReplies.clear();
-    chatHistory = [];
-    chatNodeMap.clear();
-    qaCursor = -1;
-    pendingReplyPair = null;
+    pruneExpiredMessages24h();
     document.body.classList.remove("is-chat-ai");
     syncAndroidNormalChatViewport(false);
     if (chatView) {
@@ -4182,8 +4391,11 @@
     renderPeers();
   }
 
+  let lastHiddenAt = 0;
+
   function syncUiTimers() {
     if (document.hidden) {
+      lastHiddenAt = Date.now();
       if (inCall && chatOpen && !pickingGalleryFile) {
         closeCamPopup();
         if (maskOpts.autoRemask) {
@@ -4197,9 +4409,14 @@
     if (pickingGalleryFile) {
       setTimeout(() => { pickingGalleryFile = false; }, 1200);
     }
+    pruneExpiredMessages24h();
     if (maskActive || !inCall) return;
     if (chatOpen && !chatMaskOn) markAllNormalVisibleSeen();
     recoverConnections(true);
+    if (lastHiddenAt && Date.now() - lastHiddenAt > 5000) {
+      const firstPeerId = peers.keys().next().value;
+      if (firstPeerId) requestRoomChatSync(firstPeerId);
+    }
   }
 
   function setPrivacyMask(on) {
@@ -4299,7 +4516,7 @@
     applySpeakerSettingsAllPeers();
     syncMicControlsUI();
     syncComposerIcons();
-    renderChatStream(false);
+    await loadPersistedChat24h(parseInitialRoom() || DEFAULT_ROOM_ID);
     refreshAudioDevices();
 
     if (!window.isSecureContext) {
@@ -4321,8 +4538,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v52 · TURN"
-          : "Sẵn sàng · v52 · STUN";
+          ? "Sẵn sàng · v53 · TURN"
+          : "Sẵn sàng · v53 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
