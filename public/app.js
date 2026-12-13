@@ -1224,7 +1224,7 @@
       if (!pc.currentRemoteDescription && !entry.polite) {
         sendOffer(entry, false);
       }
-    }, 3000);
+    }, 1500);
 
     entry.handshakeFallbackTimer = setTimeout(() => {
       entry.handshakeFallbackTimer = null;
@@ -1232,7 +1232,7 @@
       if (!pc.currentRemoteDescription) {
         sendOffer(entry, false);
       }
-    }, 6500);
+    }, 3200);
 
     entry.natHintTimer = setTimeout(() => {
       entry.natHintTimer = null;
@@ -1615,6 +1615,23 @@
         return;
       }
 
+      // First tear down any old peerId that was immediately replaced by the same device (e.g. after F5 reload)
+      const replacedDevices = new Set();
+      for (const oldId of Array.from(knownPeerIds)) {
+        if (currentIds.has(oldId)) continue;
+        const oldDev = peerDeviceById.get(oldId);
+        if (oldDev && currentDevices.has(oldDev)) {
+          replacedDevices.add(oldDev);
+          if (peerLeaveTimers.has(oldId)) {
+            clearTimeout(peerLeaveTimers.get(oldId));
+            peerLeaveTimers.delete(oldId);
+          }
+          knownPeerIds.delete(oldId);
+          peerDeviceById.delete(oldId);
+          handlers.onPeerLeft(oldId, true);
+        }
+      }
+
       for (const peer of peerList) {
         if (peer.deviceId) peerDeviceById.set(peer.id, peer.deviceId);
         if (peerLeaveTimers.has(peer.id)) {
@@ -1623,24 +1640,12 @@
         }
         if (!knownPeerIds.has(peer.id)) {
           knownPeerIds.add(peer.id);
-          handlers.onPeerJoined(peer);
+          handlers.onPeerJoined(peer, Boolean(peer.deviceId && replacedDevices.has(peer.deviceId)));
         }
       }
 
       for (const oldId of Array.from(knownPeerIds)) {
         if (currentIds.has(oldId)) continue;
-        const oldDev = peerDeviceById.get(oldId);
-        // If same device immediately appeared with a new peerId, replace right away
-        if (oldDev && currentDevices.has(oldDev)) {
-          if (peerLeaveTimers.has(oldId)) {
-            clearTimeout(peerLeaveTimers.get(oldId));
-            peerLeaveTimers.delete(oldId);
-          }
-          knownPeerIds.delete(oldId);
-          peerDeviceById.delete(oldId);
-          handlers.onPeerLeft(oldId);
-          continue;
-        }
         // Grace period (4.5s) absorbs brief presence flickers during video/music or Wi-Fi/4G handoff
         if (!peerLeaveTimers.has(oldId)) {
           const timer = setTimeout(() => {
@@ -1648,7 +1653,7 @@
             if (closedByUser || !knownPeerIds.has(oldId)) return;
             knownPeerIds.delete(oldId);
             peerDeviceById.delete(oldId);
-            handlers.onPeerLeft(oldId);
+            handlers.onPeerLeft(oldId, false);
           }, 4500);
           peerLeaveTimers.set(oldId, timer);
         }
@@ -2089,10 +2094,10 @@
           requestRoomChatSync(existingPeers[0].id);
         }
       },
-      onPeerJoined(peer) {
+      onPeerJoined(peer, silent = false) {
         if (!peer || peer.id === myPeerId) return;
         ensurePeer(peer.id, peer.name, Boolean(peer.muted));
-        if (!chatMaskOn && !maskActive) {
+        if (!silent && !chatMaskOn && !maskActive) {
           showToast(`${peer.name || "Thành viên"} đã trực tuyến`);
         }
         syncMicHardware(false);
@@ -2105,11 +2110,11 @@
           }
         }, 180);
       },
-      onPeerLeft(peerId) {
+      onPeerLeft(peerId, silent = false) {
         const peer = peers.get(peerId);
         const leftName = peer ? peer.name : "Thành viên";
         removePeer(peerId);
-        if (!chatMaskOn && !maskActive) {
+        if (!silent && !chatMaskOn && !maskActive) {
           showToast(`${leftName} đã ngoại tuyến`);
         }
         if (peers.size === 0) {
@@ -2183,7 +2188,9 @@
       },
     };
 
-      myPeerId = appConfig.mode === "supabase" ? getStableTabPeerId() : "";
+      // Fresh peerId per page load so F5 reloads immediately tear down stale RTCPeerConnections
+      // while localDeviceId (localStorage) preserves chat ownership & device deduplication.
+      myPeerId = appConfig.mode === "supabase" ? generatePeerId() : "";
       signaling =
         appConfig.mode === "supabase"
           ? createSupabaseSignaling(handlers)
@@ -3839,8 +3846,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v44 · TURN"
-          : "Sẵn sàng · v44 · STUN";
+          ? "Sẵn sàng · v45 · TURN"
+          : "Sẵn sàng · v45 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
