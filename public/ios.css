@@ -1287,13 +1287,26 @@ body.theme-pink .sheet-session-btn.is-disconnected {
 }
 
 body.theme-pink .c-msg:not(.is-me):not(.is-recalled) {
-  background: linear-gradient(180deg, #4b1a30 0%, #381223 100%);
-  border-color: rgba(255, 92, 151, 0.34);
-  color: #fff2f7;
+  background: linear-gradient(180deg, #ff5c97 0%, #ff2d78 100%);
+  border-color: transparent;
+  color: #ffffff;
 }
 
 body.theme-pink .c-msg:not(.is-me):not(.is-recalled) .c-msg-meta {
-  color: #ffa3c6;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+body.theme-pink .c-msg:not(.is-me):not(.is-recalled) .c-msg-link {
+  color: #ffffff;
+}
+
+body.theme-pink .c-msg:not(.is-me):not(.is-recalled) .c-reply-quote {
+  border-left-color: rgba(255, 255, 255, 0.78);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+body.theme-pink .c-msg:not(.is-me):not(.is-recalled) .c-reply-quote-name {
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .c-msg.is-recalled {
