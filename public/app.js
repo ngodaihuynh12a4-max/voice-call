@@ -2096,7 +2096,12 @@
         signaling = null;
       }
 
-      const code = parseInitialRoom() || DEFAULT_ROOM_ID;
+      const code = DEFAULT_ROOM_ID;
+      if (window.location.pathname !== "/" || window.location.search) {
+        try {
+          window.history.replaceState(null, "", "/");
+        } catch (_) {}
+      }
       const enteredName = (nameInput && nameInput.value.trim()) || "Thành viên";
       try {
         localStorage.setItem("voicelite_name", enteredName);
@@ -2541,6 +2546,13 @@
     if (chatDbPromise) return chatDbPromise;
     if (typeof indexedDB === "undefined") return Promise.resolve(null);
     chatDbPromise = new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      const timer = setTimeout(() => done(null), 1500);
       try {
         const req = indexedDB.open(CHAT_DB_NAME, 1);
         req.onupgradeneeded = () => {
@@ -2549,10 +2561,12 @@
             db.createObjectStore(CHAT_DB_STORE, { keyPath: "remoteId" });
           }
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(null);
+        req.onsuccess = () => { clearTimeout(timer); done(req.result); };
+        req.onerror = () => { clearTimeout(timer); done(null); };
+        req.onblocked = () => { clearTimeout(timer); done(null); };
       } catch (_) {
-        resolve(null);
+        clearTimeout(timer);
+        done(null);
       }
     });
     return chatDbPromise;
@@ -2626,9 +2640,7 @@
         if (rec && rec.remoteId) expiredIds.push(rec.remoteId);
         continue;
       }
-      if ((rec.roomId || DEFAULT_ROOM_ID) === roomKey) {
-        valid.push(rec);
-      }
+      valid.push(rec);
     }
     if (expiredIds.length > 0) {
       deletePersistedMessages(expiredIds);
@@ -4516,7 +4528,7 @@
     applySpeakerSettingsAllPeers();
     syncMicControlsUI();
     syncComposerIcons();
-    await loadPersistedChat24h(parseInitialRoom() || DEFAULT_ROOM_ID);
+    await loadPersistedChat24h(DEFAULT_ROOM_ID);
     refreshAudioDevices();
 
     if (!window.isSecureContext) {
@@ -4538,8 +4550,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v54 · TURN"
-          : "Sẵn sàng · v54 · STUN";
+          ? "Sẵn sàng · v55 · TURN"
+          : "Sẵn sàng · v55 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
