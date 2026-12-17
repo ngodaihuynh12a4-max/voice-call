@@ -2532,6 +2532,7 @@
         msg.hideTimer = null;
       }
       msg.revealed = false;
+      msg.maskMinHeight = 0;
     }
   }
 
@@ -3038,6 +3039,9 @@
     if (chatMaskOn) {
       const turn = document.createElement("div");
       turn.className = `g-turn${msg.isMe ? " is-me" : ""}${msg.revealed ? " is-revealed" : ""}${animate ? " is-entering" : ""}`;
+      if (msg.revealed && msg.maskMinHeight > 0) {
+        turn.style.minHeight = `${msg.maskMinHeight}px`;
+      }
 
       if (msg.isMe) {
         const pill = document.createElement("div");
@@ -3072,6 +3076,7 @@
           seenDot.className = `g-seen-dot${msg.seen ? " is-seen" : ""}`;
           pill.appendChild(seenDot);
         }
+        pill.addEventListener("click", () => toggleChatMessageReveal(msg.id));
         turn.appendChild(pill);
       } else {
         const block = document.createElement("div");
@@ -3139,10 +3144,14 @@
           actions.innerHTML = SVG_GEMINI_ACTIONS;
           block.appendChild(actions);
         }
+        block.addEventListener("click", (e) => {
+          if (msg.revealed || e.target.closest(".g-ai-p, .g-ai-li")) {
+            toggleChatMessageReveal(msg.id);
+          }
+        });
         turn.appendChild(block);
       }
 
-      turn.addEventListener("click", () => toggleChatMessageReveal(msg.id));
       return turn;
     }
 
@@ -3290,6 +3299,7 @@
       }
       if (msg.revealed) {
         msg.revealed = false;
+        msg.maskMinHeight = 0;
         updateChatMessageNode(msg);
       }
     }
@@ -3305,9 +3315,13 @@
     }
     if (msg.revealed) {
       msg.revealed = false;
+      msg.maskMinHeight = 0;
       updateChatMessageNode(msg);
       return;
     }
+    const prevEl = chatNodeMap.get(msg.id);
+    const measuredH = prevEl ? prevEl.getBoundingClientRect().height : 0;
+    msg.maskMinHeight = measuredH > 0 ? Number(measuredH.toFixed(1)) : 0;
     msg.revealed = true;
     if (!msg.isMe) markRemoteMessageSeen(msg);
     updateChatMessageNode(msg);
@@ -3316,6 +3330,7 @@
       msg.hideTimer = null;
       if (msg.revealed) {
         msg.revealed = false;
+        msg.maskMinHeight = 0;
         updateChatMessageNode(msg);
       }
     }, 5000);
@@ -4550,8 +4565,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v55 · TURN"
-          : "Sẵn sàng · v55 · STUN";
+          ? "Sẵn sàng · v56 · TURN"
+          : "Sẵn sàng · v56 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

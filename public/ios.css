@@ -1567,8 +1567,8 @@ body.theme-pink .c-msg.is-me:not(.is-recalled) {
 /* Gemini AI Mask message layout (exact match to Gemini Dark mobile/web) */
 .g-turn {
   display: flex;
+  align-items: flex-start;
   width: 100%;
-  cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -1589,6 +1589,7 @@ body.theme-pink .c-msg.is-me:not(.is-recalled) {
   word-break: break-word;
   text-align: left;
   border: 1px solid transparent;
+  cursor: pointer;
 }
 
 .g-seen-dot {
@@ -1655,7 +1656,8 @@ body.theme-pink .c-msg.is-me:not(.is-recalled) {
 }
 
 .g-ai-block {
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
   padding: 4px 6px;
   border-radius: 12px;
   border: 1px solid transparent;
@@ -1670,10 +1672,14 @@ body.theme-pink .c-msg.is-me:not(.is-recalled) {
   border-color: #2a2c2e;
   background: #0d0e0f;
   padding: 10px 12px;
+  cursor: pointer;
 }
 
 .g-ai-p {
   margin: 0 0 12px;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
 }
 
 .g-ai-p:last-child {
@@ -1698,6 +1704,9 @@ body.theme-pink .c-msg.is-me:not(.is-recalled) {
 .g-ai-li {
   position: relative;
   padding-left: 14px;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
 }
 
 .g-ai-li::before {
