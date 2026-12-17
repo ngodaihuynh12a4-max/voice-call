@@ -927,6 +927,10 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   color: #ff453a;
 }
 
+.ws-icon-btn.is-voice-off {
+  opacity: 0.32;
+}
+
 .ws-mask-pill {
   height: 34px;
   padding: 0 12px;

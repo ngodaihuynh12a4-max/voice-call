@@ -50,6 +50,7 @@
   const toggleNs = $("toggle-ns");
   const toggleHpf = $("toggle-hpf");
   const leaveBtn = $("leave-btn");
+  const optVoiceConnected = $("opt-voice-connected");
   const chatView = $("chat-view");
   const chatHeaderNormal = $("chat-header-normal");
   const chatHeaderAi = $("chat-header-ai");
@@ -132,6 +133,7 @@
   let micDestStream = null;
   let micTimeBuf = null;
   let userMuted = false;
+  let voiceConnected = true;
   let micNeedsGesture = false;
   let micAcquiring = null;
   let lastBroadcastMuted = null;
@@ -764,6 +766,7 @@
     if (speakerModeBtn) {
       speakerModeBtn.setAttribute("aria-pressed", String(speakerOn));
       speakerModeBtn.classList.toggle("is-inverted", speakerOn);
+      speakerModeBtn.classList.toggle("is-voice-off", inCall && !voiceConnected);
     }
     if (speakerModeIcon) {
       speakerModeIcon.innerHTML = speakerOn ? SVG_SPEAKER_ON : SVG_SPEAKER_OFF;
@@ -933,7 +936,7 @@
   }
 
   async function syncMicHardware(fromUserGesture = false) {
-    if (!inCall) return;
+    if (!inCall || !voiceConnected) return;
     let rawTrack = getRawAudioTrack();
 
     if (!rawTrack && (!micNeedsGesture || fromUserGesture)) {
@@ -963,15 +966,23 @@
     renderPeers();
   }
 
+  function syncVoiceToggleUI() {
+    if (optVoiceConnected) {
+      optVoiceConnected.checked = Boolean(voiceConnected);
+    }
+  }
+
   function syncMicControlsUI() {
     const hasMic = Boolean(getRawAudioTrack());
+    const off = !voiceConnected || userMuted || !hasMic;
     if (muteBtn) {
-      muteBtn.setAttribute("aria-pressed", String(userMuted));
-      muteBtn.classList.toggle("is-muted-mic", userMuted || !hasMic);
+      muteBtn.setAttribute("aria-pressed", String(off));
+      muteBtn.classList.toggle("is-muted-mic", off);
+      muteBtn.classList.toggle("is-voice-off", inCall && !voiceConnected);
       muteBtn.classList.toggle("is-inverted", false);
     }
     if (muteIcon) {
-      muteIcon.innerHTML = userMuted || !hasMic ? SVG_MIC_OFF : SVG_MIC_ON;
+      muteIcon.innerHTML = off ? SVG_MIC_OFF : SVG_MIC_ON;
     }
   }
 
@@ -992,15 +1003,24 @@
     if (count === 0) {
       if (callStatusDot) callStatusDot.className = "ws-dot";
       if (wsPeerTitle) wsPeerTitle.textContent = "Workspace";
-      if (callStatusText) callStatusText.textContent = "Đang chờ kết nối...";
+      if (callStatusText) {
+        callStatusText.textContent = voiceConnected
+          ? "Đang chờ kết nối..."
+          : "Chỉ nhắn tin · Đang chờ...";
+      }
       return;
     }
 
     let connectedCount = 0;
     let anyNatBlocked = false;
     let anyWaitingSdp = false;
+    let anyVoiceOff = !voiceConnected;
     const peerList = Array.from(peers.values());
     for (const p of peerList) {
+      if (p.voiceEnabled === false) {
+        anyVoiceOff = true;
+        continue;
+      }
       if (p.connState === "connected") connectedCount++;
       if (p.natBlocked) anyNatBlocked = true;
       if (p.pc && !p.pc.currentRemoteDescription) anyWaitingSdp = true;
@@ -1011,13 +1031,19 @@
         count === 1 ? (peerList[0].name || "Thành viên") : `Workspace · ${count + 1}`;
     }
 
-    if (connectedCount > 0) {
+    if (!voiceConnected || (count === 1 && peerList[0].voiceEnabled === false)) {
+      if (callStatusDot) callStatusDot.className = "ws-dot ok";
+      if (callStatusText) callStatusText.textContent = "Đang hoạt động · Chỉ nhắn tin";
+    } else if (connectedCount > 0) {
       if (callStatusDot) callStatusDot.className = "ws-dot ok";
       const single = count === 1 ? peerList[0] : null;
       if (callStatusText) {
         callStatusText.textContent =
           single && single.muted ? "Đang hoạt động · Đang tắt mic" : "Đang hoạt động";
       }
+    } else if (anyVoiceOff && !anyWaitingSdp && !anyNatBlocked) {
+      if (callStatusDot) callStatusDot.className = "ws-dot ok";
+      if (callStatusText) callStatusText.textContent = "Đang hoạt động · Chỉ nhắn tin";
     } else if (anyNatBlocked) {
       if (callStatusDot) callStatusDot.className = "ws-dot warn";
       if (callStatusText) callStatusText.textContent = "Mạng hạn chế (cần TURN)";
@@ -1046,39 +1072,70 @@
     statsTimer = null;
   }
 
-  // WebRTC Peer Management (Perfect Negotiation)
-  function ensurePeer(peerId, name = "Người tham gia", muted = false) {
-    let entry = peers.get(peerId);
-    if (entry && entry.pc && entry.pc.signalingState === "closed") {
-      removePeer(peerId);
-      entry = null;
+  function closePeerVoice(entry) {
+    if (!entry) return;
+    clearTimeout(entry.iceRestartTimer);
+    clearTimeout(entry.iceRetryTimer);
+    clearTimeout(entry.handshakeTimer);
+    clearTimeout(entry.handshakeFallbackTimer);
+    clearTimeout(entry.natHintTimer);
+    entry.iceRestartTimer = null;
+    entry.iceRetryTimer = null;
+    entry.handshakeTimer = null;
+    entry.handshakeFallbackTimer = null;
+    entry.natHintTimer = null;
+    if (entry.pc) {
+      try {
+        entry.pc.onicecandidate = null;
+        entry.pc.ontrack = null;
+        entry.pc.onnegotiationneeded = null;
+        entry.pc.onconnectionstatechange = null;
+        entry.pc.oniceconnectionstatechange = null;
+        entry.pc.close();
+      } catch (_) {}
+      entry.pc = null;
     }
+    entry.audioTransceiver = null;
+    if (entry.audioEl) {
+      entry.audioEl.srcObject = null;
+      entry.audioEl.remove();
+      entry.audioEl = null;
+    }
+    entry.makingOffer = false;
+    entry.ignoreOffer = false;
+    entry.isSettingRemoteAnswerPending = false;
+    entry.pendingCandidates = [];
+    entry.natBlocked = false;
+    entry.speaking = false;
+    entry.connState = "voice-off";
+  }
+
+  // WebRTC Peer Management (Perfect Negotiation)
+  function ensurePeer(peerId, name = "Người tham gia", muted = false, voiceEnabled = true) {
+    let entry = peers.get(peerId);
     if (entry) {
       if (name && name !== "Người tham gia") entry.name = name;
+      if (typeof voiceEnabled === "boolean") entry.voiceEnabled = voiceEnabled;
+      if (voiceConnected && entry.voiceEnabled !== false) {
+        if (!entry.pc || entry.pc.signalingState === "closed") {
+          closePeerVoice(entry);
+          attachPeerVoice(entry);
+        }
+      } else if (entry.pc) {
+        closePeerVoice(entry);
+      }
       return entry;
     }
 
-    const pc = new RTCPeerConnection({
-      iceServers: appConfig.iceServers,
-      iceCandidatePoolSize: 0,
-    });
-
-    const audioEl = document.createElement("audio");
-    audioEl.autoplay = true;
-    audioEl.playsInline = true;
-    audioEl.setAttribute("playsinline", "");
-    applySpeakerSettingsToElement(audioEl);
-    remoteAudiosEl.appendChild(audioEl);
-
     const polite = myPeerId < peerId;
-
     entry = {
       id: peerId,
       name,
       muted,
-      pc,
+      voiceEnabled: voiceEnabled !== false,
+      pc: null,
       audioTransceiver: null,
-      audioEl,
+      audioEl: null,
       polite,
       makingOffer: false,
       ignoreOffer: false,
@@ -1092,11 +1149,42 @@
       natBlocked: false,
       createdAt: Date.now(),
       lastIceRestartAt: 0,
-      connState: "connecting",
+      connState: "voice-off",
       speaking: false,
     };
 
     peers.set(peerId, entry);
+    if (voiceConnected && entry.voiceEnabled !== false) {
+      attachPeerVoice(entry);
+    } else {
+      updateCallStatusUI();
+      renderPeers();
+    }
+    return entry;
+  }
+
+  function attachPeerVoice(entry) {
+    if (!entry || !inCall || !voiceConnected || entry.voiceEnabled === false) return;
+    if (entry.pc && entry.pc.signalingState !== "closed") return;
+    const peerId = entry.id;
+    closePeerVoice(entry);
+
+    const pc = new RTCPeerConnection({
+      iceServers: appConfig.iceServers,
+      iceCandidatePoolSize: 0,
+    });
+
+    const audioEl = document.createElement("audio");
+    audioEl.autoplay = true;
+    audioEl.playsInline = true;
+    audioEl.setAttribute("playsinline", "");
+    applySpeakerSettingsToElement(audioEl);
+    remoteAudiosEl.appendChild(audioEl);
+
+    entry.pc = pc;
+    entry.audioEl = audioEl;
+    entry.createdAt = Date.now();
+    entry.connState = "connecting";
 
     // Always add sendrecv audio transceiver so remote audio works immediately
     // even if local mic is muted, and replaceTrack needs zero renegotiation.
@@ -1156,7 +1244,7 @@
     };
 
     pc.onnegotiationneeded = async () => {
-      if (!inCall || !signaling) return;
+      if (!inCall || !voiceConnected || !signaling || entry.pc !== pc) return;
       // Avoid duplicate initial glare: let the impolite peer kick off initial offer
       // while still allowing renegotiation after connection is established.
       if (entry.polite && !pc.currentRemoteDescription) return;
@@ -1164,7 +1252,7 @@
     };
 
     const triggerIceRestart = (entryRef) => {
-      if (!inCall || !peers.has(peerId)) return;
+      if (!inCall || !voiceConnected || !peers.has(peerId) || entryRef.pc !== pc) return;
       const now = Date.now();
       if (now - entryRef.lastIceRestartAt < 4500) return;
       entryRef.lastIceRestartAt = now;
@@ -1181,6 +1269,7 @@
     };
 
     const handleConnChange = () => {
+      if (entry.pc !== pc) return;
       const st = pc.connectionState || pc.iceConnectionState;
       const ice = pc.iceConnectionState;
       if (st === "connected" || st === "completed" || ice === "connected" || ice === "completed") {
@@ -1273,7 +1362,7 @@
   }
 
   async function sendOffer(entry, iceRestart) {
-    if (!inCall || !signaling || !peers.has(entry.id)) return;
+    if (!inCall || !voiceConnected || !signaling || !entry || !entry.pc || entry.voiceEnabled === false || !peers.has(entry.id)) return;
     if (entry.makingOffer) return;
     const { pc } = entry;
     if (pc.signalingState === "closed") return;
@@ -1305,10 +1394,10 @@
   }
 
   async function handleIncomingSignal(fromPeerId, payload) {
-    if (!inCall || !payload) return;
-    const entry = ensurePeer(fromPeerId);
+    if (!inCall || !voiceConnected || !payload) return;
+    const entry = ensurePeer(fromPeerId, "Người tham gia", false, payload.description ? true : undefined);
+    if (!entry.pc || entry.pc.signalingState === "closed") return;
     const { pc } = entry;
-    if (pc.signalingState === "closed") return;
 
     try {
       if (payload.description) {
@@ -1368,23 +1457,7 @@
   function removePeer(peerId) {
     const entry = peers.get(peerId);
     if (!entry) return;
-    clearTimeout(entry.iceRestartTimer);
-    clearTimeout(entry.iceRetryTimer);
-    clearTimeout(entry.handshakeTimer);
-    clearTimeout(entry.handshakeFallbackTimer);
-    clearTimeout(entry.natHintTimer);
-    try {
-      entry.pc.onicecandidate = null;
-      entry.pc.ontrack = null;
-      entry.pc.onnegotiationneeded = null;
-      entry.pc.onconnectionstatechange = null;
-      entry.pc.oniceconnectionstatechange = null;
-      entry.pc.close();
-    } catch (_) {}
-    if (entry.audioEl) {
-      entry.audioEl.srcObject = null;
-      entry.audioEl.remove();
-    }
+    closePeerVoice(entry);
     peers.delete(peerId);
     updateCallStatusUI();
     renderPeers();
@@ -1553,6 +1626,8 @@
     let currentRoom = "";
     let currentName = "";
     let currentMuted = false;
+    let currentVoiceEnabled = true;
+    let currentJoinedAt = 0;
     let reconnectTimer = null;
     let reconnectAttempt = 0;
 
@@ -1593,6 +1668,7 @@
           deviceId: latest.deviceId || "",
           name: latest.name || "Khách",
           muted: Boolean(latest.muted),
+          voiceEnabled: latest.voiceEnabled !== false,
           joinedAt: Number(latest.joinedAt) || 0,
         });
       }
@@ -1722,7 +1798,11 @@
           .on("broadcast", { event: "state" }, ({ payload }) => {
             if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
-            handlers.onPeerState(payload.from, Boolean(payload.muted));
+            handlers.onPeerState(
+              payload.from,
+              Boolean(payload.muted),
+              typeof payload.voiceEnabled === "boolean" ? payload.voiceEnabled : undefined
+            );
           })
           .on("broadcast", { event: "chat" }, ({ payload }) => {
             if (closedByUser || gen !== channelGen) return;
@@ -1821,7 +1901,8 @@
               deviceId: localDeviceId,
               name,
               muted: currentMuted,
-              joinedAt: Date.now(),
+              voiceEnabled: currentVoiceEnabled,
+              joinedAt: currentJoinedAt || Date.now(),
             });
             if (closedByUser || gen !== channelGen) return;
             flushPendingSignals();
@@ -1871,6 +1952,8 @@
         currentRoom = room;
         currentName = name;
         currentMuted = Boolean(muted);
+        currentVoiceEnabled = true;
+        currentJoinedAt = Date.now();
         subscribeChannel(room, name, currentMuted);
       },
       ensureConnected() {
@@ -1892,14 +1975,30 @@
           payload: { from: localPeerId, to, payload },
         });
       },
-      sendState(muted) {
+      sendState(muted, voiceEnabled) {
         currentMuted = Boolean(muted);
+        const voiceChanged = typeof voiceEnabled === "boolean" && currentVoiceEnabled !== voiceEnabled;
+        if (typeof voiceEnabled === "boolean") {
+          currentVoiceEnabled = voiceEnabled;
+        }
         if (!channel || !isSubscribed) return;
         channel.send({
           type: "broadcast",
           event: "state",
-          payload: { from: localPeerId, muted: currentMuted },
+          payload: { from: localPeerId, muted: currentMuted, voiceEnabled: currentVoiceEnabled },
         });
+        if (voiceChanged) {
+          channel
+            .track({
+              id: localPeerId,
+              deviceId: localDeviceId,
+              name: currentName,
+              muted: currentMuted,
+              voiceEnabled: currentVoiceEnabled,
+              joinedAt: currentJoinedAt || Date.now(),
+            })
+            .catch(() => {});
+        }
       },
       sendChat(text, senderName, msgId, replyTo = null) {
         if (!channel || !isSubscribed) return false;
@@ -2112,10 +2211,12 @@
       roomId = code;
       myName = enteredName;
       userMuted = false;
+      voiceConnected = true;
       speakerOn = false;
       lastBroadcastMuted = null;
       inCall = true;
       chatOpen = true;
+      syncVoiceToggleUI();
 
       unlockAudioPlayback();
       syncMediaSession(true);
@@ -2130,7 +2231,7 @@
 
       // Acquire mic in parallel so signaling & chat connect immediately even if iOS requires a tap for mic
       acquireLocalMic().then((outTrack) => {
-        if (!inCall) {
+        if (!inCall || !voiceConnected) {
           stopLocalMic();
           return;
         }
@@ -2150,28 +2251,28 @@
         myPeerId = peerId;
         joinedRoomAt = Date.now();
         for (const p of existingPeers) {
-          const entry = ensurePeer(p.id, p.name, Boolean(p.muted));
+          const entry = ensurePeer(p.id, p.name, Boolean(p.muted), p.voiceEnabled !== false);
           entry.muted = Boolean(p.muted);
         }
         updateCallStatusUI();
-        syncMicHardware(false);
+        if (voiceConnected) syncMicHardware(false);
         if (existingPeers.length > 0) {
           requestRoomChatSync(existingPeers[0].id);
         }
       },
       onPeerJoined(peer, silent = false) {
         if (!peer || peer.id === myPeerId) return;
-        ensurePeer(peer.id, peer.name, Boolean(peer.muted));
+        ensurePeer(peer.id, peer.name, Boolean(peer.muted), peer.voiceEnabled !== false);
         if (!silent && !chatMaskOn && !maskActive) {
           showToast(`${peer.name || "Thành viên"} đã trực tuyến`);
         }
-        syncMicHardware(false);
+        if (voiceConnected) syncMicHardware(false);
         if (Date.now() - joinedRoomAt < 5000) {
           requestRoomChatSync(peer.id);
         }
         setTimeout(() => {
           if (inCall && signaling) {
-            signaling.sendState(userMuted || !getRawAudioTrack());
+            signaling.sendState(!voiceConnected || userMuted || !getRawAudioTrack(), voiceConnected);
           }
         }, 180);
       },
@@ -2186,11 +2287,20 @@
           syncMicHardware(false);
         }
       },
-      onPeerState(peerId, muted) {
+      onPeerState(peerId, muted, voiceEnabled) {
         const peer = peers.get(peerId);
         if (peer) {
           peer.muted = muted;
           if (muted) peer.speaking = false;
+          if (typeof voiceEnabled === "boolean" && peer.voiceEnabled !== voiceEnabled) {
+            peer.voiceEnabled = voiceEnabled;
+            if (!voiceEnabled) {
+              closePeerVoice(peer);
+            } else if (voiceConnected) {
+              attachPeerVoice(peer);
+              if (!peer.polite) sendOffer(peer, false);
+            }
+          }
           updateCallStatusUI();
         }
       },
@@ -2288,6 +2398,8 @@
       try { nudgeAudioEl.pause(); nudgeAudioEl.currentTime = 0; nudgeAudioEl.muted = true; } catch (_) {}
     }
     speakerOn = false;
+    voiceConnected = true;
+    syncVoiceToggleUI();
     applySpeakerSettingsAllPeers();
     resetInCallChat();
 
@@ -2335,10 +2447,79 @@
     });
   }
 
+  async function setVoiceConnected(enabled) {
+    const next = Boolean(enabled);
+    if (voiceConnected === next) {
+      syncVoiceToggleUI();
+      return;
+    }
+    if (!next) {
+      voiceConnected = false;
+      syncVoiceToggleUI();
+      speakerOn = false;
+      audioInterrupted = false;
+      if (speakerConfirmModal) speakerConfirmModal.classList.add("hidden");
+      if (unlockAudioBtn) unlockAudioBtn.classList.add("hidden");
+      if (resumeMicBtn) resumeMicBtn.classList.add("hidden");
+      for (const entry of peers.values()) {
+        closePeerVoice(entry);
+      }
+      await stopLocalMic();
+      syncMediaSession(false);
+      applySpeakerSettingsAllPeers();
+      syncMicControlsUI();
+      if (inCall && signaling) {
+        lastBroadcastMuted = true;
+        signaling.sendState(true, false);
+      }
+      updateCallStatusUI();
+      showToast("Đã tắt kênh âm thanh · Chỉ nhắn tin");
+      return;
+    }
+
+    voiceConnected = true;
+    userMuted = false;
+    speakerOn = false;
+    lastBroadcastMuted = null;
+    syncVoiceToggleUI();
+    if (!inCall) {
+      applySpeakerSettingsAllPeers();
+      syncMicControlsUI();
+      updateCallStatusUI();
+      return;
+    }
+    syncMediaSession(true);
+    await syncMicHardware(true);
+    if (!inCall || !voiceConnected) return;
+    if (signaling) {
+      signaling.sendState(userMuted || !getRawAudioTrack(), true);
+    }
+    for (const entry of peers.values()) {
+      if (entry.voiceEnabled !== false) {
+        attachPeerVoice(entry);
+        if (!entry.polite) sendOffer(entry, false);
+      }
+    }
+    applySpeakerSettingsAllPeers();
+    syncMicControlsUI();
+    updateCallStatusUI();
+    showToast("Đã bật lại kênh âm thanh");
+  }
+
+  if (optVoiceConnected) {
+    optVoiceConnected.addEventListener("change", () => {
+      setVoiceConnected(optVoiceConnected.checked);
+    });
+  }
+
   if (muteBtn) {
     muteBtn.addEventListener("click", async () => {
       unlockAudioPlayback();
       if (!inCall) return;
+      if (!voiceConnected) {
+        showToast("Đang chỉ nhắn tin — bật lại trong Tùy chỉnh");
+        return;
+      }
       if (!getRawAudioTrack() && !userMuted) {
         await syncMicHardware(true);
         if (getRawAudioTrack()) showToast("Đã kích hoạt micro");
@@ -2364,6 +2545,10 @@
 
   if (speakerModeBtn) {
     speakerModeBtn.addEventListener("click", () => {
+      if (inCall && !voiceConnected) {
+        showToast("Đang chỉ nhắn tin — bật lại trong Tùy chỉnh");
+        return;
+      }
       unlockAudioPlayback();
       if (!speakerOn) {
         openSpeakerConfirm();
@@ -4718,6 +4903,11 @@
     if (signaling && typeof signaling.ensureConnected === "function") {
       signaling.ensureConnected();
     }
+    if (!voiceConnected) {
+      updateCallStatusUI();
+      renderPeers();
+      return;
+    }
     if (micAudioCtx && micAudioCtx.state !== "running" && micAudioCtx.state !== "closed") {
       micAudioCtx.resume().catch(() => {});
     }
@@ -4727,6 +4917,11 @@
       updateMicGain();
     }
     for (const peer of peers.values()) {
+      if (peer.voiceEnabled === false) continue;
+      if (!peer.pc) {
+        attachPeerVoice(peer);
+        continue;
+      }
       applySpeakerSettingsToElement(peer.audioEl);
       if (peer.audioEl && peer.audioEl.paused && peer.audioEl.srcObject) {
         peer.audioEl
@@ -4813,7 +5008,7 @@
   document.addEventListener(
     "click",
     () => {
-      if (!inCall) return;
+      if (!inCall || !voiceConnected) return;
       if (audioInterrupted) {
         unlockAudioPlayback();
       }
@@ -4908,8 +5103,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v60 · TURN"
-          : "Sẵn sàng · v60 · STUN";
+          ? "Sẵn sàng · v61 · TURN"
+          : "Sẵn sàng · v61 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

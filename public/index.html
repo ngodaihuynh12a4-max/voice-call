@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000" />
   <title>Workspace</title>
   <link rel="manifest" href="/manifest.json?v=55" />
-  <link rel="stylesheet" href="/ios.css?v=60" />
+  <link rel="stylesheet" href="/ios.css?v=61" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -33,6 +33,11 @@
             </div>
             <input id="name-input" class="sheet-text-input" type="text" maxlength="24" placeholder="Thành viên" autocomplete="nickname" />
           </div>
+
+          <label class="sheet-row-inline">
+            <span>Kênh âm thanh (tắt để chỉ nhắn tin)</span>
+            <input id="opt-voice-connected" class="ios-switch" type="checkbox" checked />
+          </label>
 
           <div class="sheet-row sheet-session-row">
             <div class="sheet-session-status">
@@ -366,6 +371,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=60"></script>
+  <script src="/app.js?v=61"></script>
 </body>
 </html>
