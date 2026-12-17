@@ -2535,7 +2535,6 @@
         msg.hideTimer = null;
       }
       msg.revealed = false;
-      msg.maskMinHeight = 0;
     }
   }
 
@@ -2732,6 +2731,73 @@
     }
   }
 
+  let maskScrollToken = 0;
+  let maskScrollFallbackTimer = null;
+
+  function cancelMaskSwitchScroll() {
+    maskScrollToken += 1;
+    if (maskScrollFallbackTimer) {
+      clearTimeout(maskScrollFallbackTimer);
+      maskScrollFallbackTimer = null;
+    }
+  }
+
+  function scheduleMaskSwitchScrollToBottom(smooth = true) {
+    if (!chatStreamEl) return;
+    cancelMaskSwitchScroll();
+    const token = maskScrollToken;
+    pinChatToBottom = true;
+    hideScrollBottomPill();
+
+    const run = () => {
+      if (token !== maskScrollToken || !chatStreamEl) return;
+      const maxScroll = Math.max(0, chatStreamEl.scrollHeight - chatStreamEl.clientHeight);
+      if (maxScroll <= 2) {
+        chatStreamEl.scrollTop = !chatMaskOn ? 0 : chatStreamEl.scrollHeight;
+        return;
+      }
+      const targetTop = !chatMaskOn ? 0 : maxScroll;
+      const curTop = chatStreamEl.scrollTop;
+      const maxGlide = Math.max(Math.round(chatStreamEl.clientHeight * 1.15), 380);
+
+      if (smooth && typeof chatStreamEl.scrollTo === "function") {
+        if (!chatMaskOn) {
+          if (curTop < -maxGlide) {
+            chatStreamEl.scrollTop = -maxGlide;
+          } else if (curTop === 0 && maxScroll > 40) {
+            chatStreamEl.scrollTop = -Math.min(maxScroll, Math.round(chatStreamEl.clientHeight * 0.28));
+          }
+        } else if (Math.abs(targetTop - curTop) > maxGlide) {
+          chatStreamEl.scrollTop = Math.max(0, maxScroll - maxGlide);
+        }
+        requestAnimationFrame(() => {
+          if (token !== maskScrollToken || !chatStreamEl) return;
+          chatStreamEl.scrollTo({
+            top: !chatMaskOn ? 0 : chatStreamEl.scrollHeight,
+            behavior: "smooth",
+          });
+        });
+      } else {
+        chatStreamEl.scrollTop = !chatMaskOn ? 0 : chatStreamEl.scrollHeight;
+      }
+    };
+
+    requestAnimationFrame(() => requestAnimationFrame(run));
+    maskScrollFallbackTimer = setTimeout(() => {
+      maskScrollFallbackTimer = null;
+      if (token !== maskScrollToken || !chatStreamEl) return;
+      if (!isChatNearBottom()) {
+        scrollChatToBottom(false);
+        const lastEl = chatListEl && chatListEl.lastElementChild;
+        if (lastEl && typeof lastEl.scrollIntoView === "function") {
+          try {
+            lastEl.scrollIntoView({ block: "end", behavior: "auto" });
+          } catch (_) {}
+        }
+      }
+    }, 560);
+  }
+
   const BG_DBL_TAP_IGNORE_SEL =
     ".c-msg, .c-msg-reactions, .c-react-pill, .c-seen-below, .typing-bubble, .g-prompt-pill, .g-ai-p, .g-ai-li, .g-ai-actions, .g-turn.is-revealed .g-ai-block, .chat-img-thumb, .chat-img-pending, button, a, input, textarea, select, label, img";
   let lastBgTapAt = 0;
@@ -2740,6 +2806,8 @@
   let lastBgToggleAt = 0;
 
   if (chatStreamEl) {
+    chatStreamEl.addEventListener("touchstart", cancelMaskSwitchScroll, { passive: true });
+    chatStreamEl.addEventListener("wheel", cancelMaskSwitchScroll, { passive: true });
     chatStreamEl.addEventListener(
       "scroll",
       () => {
@@ -3074,9 +3142,6 @@
     if (chatMaskOn) {
       const turn = document.createElement("div");
       turn.className = `g-turn${msg.isMe ? " is-me" : ""}${msg.revealed ? " is-revealed" : ""}${animate ? " is-entering" : ""}`;
-      if (msg.revealed && msg.maskMinHeight > 0) {
-        turn.style.minHeight = `${msg.maskMinHeight}px`;
-      }
 
       if (msg.isMe) {
         const pill = document.createElement("div");
@@ -3327,6 +3392,8 @@
   }
 
   function hideAllRevealedMessages() {
+    const wasNear = isChatNearBottom();
+    let changed = false;
     for (const msg of chatHistory) {
       if (msg.hideTimer) {
         clearTimeout(msg.hideTimer);
@@ -3334,9 +3401,74 @@
       }
       if (msg.revealed) {
         msg.revealed = false;
-        msg.maskMinHeight = 0;
         updateChatMessageNode(msg);
+        changed = true;
       }
+    }
+    if (changed && chatMaskOn && wasNear && chatStreamEl) {
+      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+      pinChatToBottom = true;
+      hideScrollBottomPill();
+    }
+  }
+
+  function applyRevealChangeWithScrollAnchor(msg, nextRevealed, fromUserTap = false) {
+    const stream = chatStreamEl;
+    const wasNear = isChatNearBottom();
+    const oldEl = chatNodeMap.get(msg.id);
+    const streamRect = stream ? stream.getBoundingClientRect() : null;
+    const oldRect = oldEl ? oldEl.getBoundingClientRect() : null;
+    const prevScrollTop = stream ? stream.scrollTop : 0;
+
+    msg.revealed = nextRevealed;
+    if (nextRevealed && !msg.isMe) markRemoteMessageSeen(msg);
+    updateChatMessageNode(msg);
+
+    if (!stream || !chatMaskOn) return;
+    const newEl = chatNodeMap.get(msg.id);
+
+    if (wasNear) {
+      stream.scrollTop = stream.scrollHeight;
+      pinChatToBottom = true;
+      hideScrollBottomPill();
+    } else if (oldRect && streamRect && newEl && newEl.isConnected) {
+      const newRect = newEl.getBoundingClientRect();
+      const deltaH = newRect.height - oldRect.height;
+      const oldTop = oldRect.top - streamRect.top;
+      const oldBottom = oldRect.bottom - streamRect.top;
+      if (oldBottom < 0 || oldTop < 0) {
+        stream.scrollTop = Math.max(0, prevScrollTop + deltaH);
+      } else {
+        stream.scrollTop = prevScrollTop;
+      }
+      if (fromUserTap) {
+        const curStream = stream.getBoundingClientRect();
+        const curNew = newEl.getBoundingClientRect();
+        const viewBottom = curStream.top + curStream.height;
+        if (curNew.bottom > viewBottom) {
+          stream.scrollTop += curNew.bottom - viewBottom + 12;
+        } else if (curNew.top < curStream.top) {
+          stream.scrollTop -= curStream.top - curNew.top + 12;
+        }
+      }
+    }
+
+    if (nextRevealed && newEl) {
+      const imgs = newEl.querySelectorAll("img.chat-img-thumb");
+      imgs.forEach((img) => {
+        if (!img.complete) {
+          img.addEventListener(
+            "load",
+            () => {
+              if (chatStreamEl && chatMaskOn && (wasNear || isChatNearBottom())) {
+                chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+                hideScrollBottomPill();
+              }
+            },
+            { once: true }
+          );
+        }
+      });
     }
   }
 
@@ -3349,24 +3481,15 @@
       msg.hideTimer = null;
     }
     if (msg.revealed) {
-      msg.revealed = false;
-      msg.maskMinHeight = 0;
-      updateChatMessageNode(msg);
+      applyRevealChangeWithScrollAnchor(msg, false, true);
       return;
     }
-    const prevEl = chatNodeMap.get(msg.id);
-    const measuredH = prevEl ? prevEl.getBoundingClientRect().height : 0;
-    msg.maskMinHeight = measuredH > 0 ? Number(measuredH.toFixed(1)) : 0;
-    msg.revealed = true;
-    if (!msg.isMe) markRemoteMessageSeen(msg);
-    updateChatMessageNode(msg);
+    applyRevealChangeWithScrollAnchor(msg, true, true);
     // Auto-hide revealed message after 5 seconds (single one-shot timer -> 0 background polling)
     msg.hideTimer = setTimeout(() => {
       msg.hideTimer = null;
       if (msg.revealed) {
-        msg.revealed = false;
-        msg.maskMinHeight = 0;
-        updateChatMessageNode(msg);
+        applyRevealChangeWithScrollAnchor(msg, false, false);
       }
     }, 5000);
   }
@@ -4048,6 +4171,8 @@
   }
 
   if (chatStreamEl) {
+    chatStreamEl.addEventListener("touchstart", cancelMaskSwitchScroll, { passive: true });
+    chatStreamEl.addEventListener("wheel", cancelMaskSwitchScroll, { passive: true });
     chatStreamEl.addEventListener(
       "scroll",
       () => {
@@ -4118,7 +4243,9 @@
   }
 
   function setChatMask(on) {
-    chatMaskOn = Boolean(on);
+    const nextOn = Boolean(on);
+    const modeChanged = chatMaskOn !== nextOn;
+    chatMaskOn = nextOn;
     if (chatMaskOn) {
       clearTempUnmaskTimer();
       closeMsgActionModal();
@@ -4137,8 +4264,9 @@
       document.title = chatMaskOn ? "Gemini" : "Workspace";
       if (!chatMaskOn) markAllNormalVisibleSeen();
     }
-    syncAndroidNormalChatViewport(true);
-    renderChatStream(true);
+    syncAndroidNormalChatViewport(false);
+    renderChatStream(false);
+    scheduleMaskSwitchScrollToBottom(modeChanged && chatOpen);
   }
 
   const PINK_THEME_STORAGE_KEY = "voicelite_pink_theme";
@@ -4616,8 +4744,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v57 · TURN"
-          : "Sẵn sàng · v57 · STUN";
+          ? "Sẵn sàng · v58 · TURN"
+          : "Sẵn sàng · v58 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

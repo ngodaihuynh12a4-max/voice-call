@@ -1204,6 +1204,7 @@ body.theme-pink .sheet-session-btn.is-disconnected {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   display: flex;
