@@ -2732,13 +2732,56 @@
 
   let maskScrollToken = 0;
   let maskScrollFallbackTimer = null;
+  let maskPinTimers = [];
+
+  function cancelMaskPinTimers() {
+    for (const t of maskPinTimers) clearTimeout(t);
+    maskPinTimers = [];
+  }
 
   function cancelMaskSwitchScroll() {
     maskScrollToken += 1;
+    cancelMaskPinTimers();
     if (maskScrollFallbackTimer) {
       clearTimeout(maskScrollFallbackTimer);
       maskScrollFallbackTimer = null;
     }
+  }
+
+  function isMaskNearBottom(msg = null) {
+    if (!chatStreamEl) return true;
+    if (msg && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].id === msg.id) {
+      return true;
+    }
+    const dist = chatStreamEl.scrollHeight - chatStreamEl.scrollTop - chatStreamEl.clientHeight;
+    return dist <= Math.max(260, Math.round(chatStreamEl.clientHeight * 0.85));
+  }
+
+  function pinMaskToBottomReliable() {
+    if (!chatStreamEl || !chatMaskOn) return;
+    cancelMaskSwitchScroll();
+    const token = maskScrollToken;
+    pinChatToBottom = true;
+    hideScrollBottomPill();
+    const snap = () => {
+      if (token !== maskScrollToken || !chatStreamEl || !chatMaskOn) return;
+      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+      const maxScroll = Math.max(0, chatStreamEl.scrollHeight - chatStreamEl.clientHeight);
+      if (maxScroll - chatStreamEl.scrollTop > 4) {
+        const lastEl = chatListEl && chatListEl.lastElementChild;
+        if (lastEl && typeof lastEl.scrollIntoView === "function") {
+          try {
+            lastEl.scrollIntoView({ block: "end", behavior: "auto" });
+          } catch (_) {}
+        }
+      }
+    };
+    snap();
+    requestAnimationFrame(() => {
+      snap();
+      requestAnimationFrame(snap);
+    });
+    maskPinTimers.push(setTimeout(snap, 60), setTimeout(snap, 180));
   }
 
   function scheduleMaskSwitchScrollToBottom(smooth = true) {
@@ -2809,7 +2852,7 @@
   let maskHoldStartX = 0;
   let maskHoldStartY = 0;
   let maskHoldAllWasNear = true;
-  let maskHoldAllSavedScrollTop = 0;
+  let lastMaskHoldEndAt = 0;
 
   function cancelPendingMaskHold() {
     if (maskHoldTimer) {
@@ -2824,8 +2867,7 @@
   function revealAllMessagesForPeek() {
     if (!chatMaskOn) return;
     const stream = chatStreamEl;
-    maskHoldAllWasNear = isChatNearBottom();
-    maskHoldAllSavedScrollTop = stream ? stream.scrollTop : 0;
+    maskHoldAllWasNear = isMaskNearBottom();
 
     let anchorId = null;
     let anchorBottomOffset = 0;
@@ -2845,6 +2887,10 @@
 
     let changed = false;
     for (const msg of chatHistory) {
+      if (msg.hideTimer) {
+        clearTimeout(msg.hideTimer);
+        msg.hideTimer = null;
+      }
       if (!msg.revealed) {
         msg.revealed = true;
         if (!msg.isMe) markRemoteMessageSeen(msg);
@@ -2854,9 +2900,7 @@
     }
     if (!changed || !stream) return;
     if (maskHoldAllWasNear) {
-      stream.scrollTop = stream.scrollHeight;
-      pinChatToBottom = true;
-      hideScrollBottomPill();
+      pinMaskToBottomReliable();
     } else if (anchorId !== null) {
       const newAnchor = chatNodeMap.get(anchorId);
       if (newAnchor) {
@@ -2871,25 +2915,11 @@
     cancelPendingMaskHold();
     maskHoldPointerId = null;
     if (!maskHoldMode) return;
-    const mode = maskHoldMode;
-    const msgId = maskHoldMsgId;
     maskHoldMode = null;
     maskHoldMsgId = null;
+    lastMaskHoldEndAt = Date.now();
     if (!chatMaskOn) return;
-
-    if (mode === "single") {
-      const msg = chatHistory.find((m) => m.id === msgId);
-      if (msg && msg.revealed) {
-        applyRevealChangeWithScrollAnchor(msg, false, false);
-      }
-    } else if (mode === "all") {
-      const restoreNear = maskHoldAllWasNear;
-      const restoreTop = maskHoldAllSavedScrollTop;
-      hideAllRevealedMessages();
-      if (chatStreamEl && !restoreNear) {
-        chatStreamEl.scrollTop = restoreTop;
-      }
-    }
+    hideAllRevealedMessages(true);
   }
 
   if (chatStreamEl) {
@@ -2908,8 +2938,21 @@
         e.preventDefault();
       }
     });
-    chatStreamEl.addEventListener("pointerdown", (e) => {
+    chatStreamEl.addEventListener("click", (e) => {
       if (!chatMaskOn || !chatOpen) return;
+      if (Date.now() - lastMaskHoldEndAt < 300) return;
+      const targetEl = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
+      if (!targetEl || targetEl.closest(MASK_HOLD_HARD_IGNORE_SEL)) return;
+      const msgHit = targetEl.closest(MASK_HOLD_MSG_TARGET_SEL);
+      if (!msgHit) return;
+      const turnEl = msgHit.closest(".g-turn");
+      const parsedId = turnEl ? Number(turnEl.dataset.msgId) : NaN;
+      if (Number.isFinite(parsedId)) {
+        toggleChatMessageReveal(parsedId);
+      }
+    });
+    chatStreamEl.addEventListener("pointerdown", (e) => {
+      if (!chatMaskOn || !chatOpen || !maskOpts.holdPeekBg) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (maskHoldMode || maskHoldTimer) return;
       if (
@@ -2919,20 +2962,8 @@
         return;
       }
       const targetEl = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
-      if (targetEl && targetEl.closest(MASK_HOLD_HARD_IGNORE_SEL)) return;
-
-      let pendingMode = null;
-      let pendingMsgId = null;
-      const msgHit = targetEl ? targetEl.closest(MASK_HOLD_MSG_TARGET_SEL) : null;
-      if (msgHit) {
-        const turnEl = msgHit.closest(".g-turn");
-        const parsedId = turnEl ? Number(turnEl.dataset.msgId) : NaN;
-        if (!Number.isFinite(parsedId)) return;
-        pendingMode = "single";
-        pendingMsgId = parsedId;
-      } else {
-        if (!maskOpts.holdPeekBg) return;
-        pendingMode = "all";
+      if (targetEl && (targetEl.closest(MASK_HOLD_HARD_IGNORE_SEL) || targetEl.closest(MASK_HOLD_MSG_TARGET_SEL))) {
+        return;
       }
 
       maskHoldPointerId = e.pointerId;
@@ -2940,21 +2971,13 @@
       maskHoldStartY = typeof e.clientY === "number" ? e.clientY : 0;
       maskHoldTimer = setTimeout(() => {
         maskHoldTimer = null;
-        if (!chatMaskOn || !chatOpen) {
+        if (!chatMaskOn || !chatOpen || !maskOpts.holdPeekBg) {
           maskHoldPointerId = null;
           return;
         }
-        if (pendingMode === "single") {
-          const msg = chatHistory.find((m) => m.id === pendingMsgId);
-          if (!msg) return;
-          maskHoldMode = "single";
-          maskHoldMsgId = pendingMsgId;
-          applyRevealChangeWithScrollAnchor(msg, true, true);
-        } else if (pendingMode === "all") {
-          maskHoldMode = "all";
-          maskHoldMsgId = null;
-          revealAllMessagesForPeek();
-        }
+        maskHoldMode = "all";
+        maskHoldMsgId = null;
+        revealAllMessagesForPeek();
       }, MASK_HOLD_DELAY_MS);
     });
   }
@@ -3538,8 +3561,8 @@
     }
   }
 
-  function hideAllRevealedMessages() {
-    const wasNear = isChatNearBottom();
+  function hideAllRevealedMessages(forceBottom = false) {
+    const shouldPin = forceBottom === true || isMaskNearBottom();
     let changed = false;
     for (const msg of chatHistory) {
       if (msg.hideTimer) {
@@ -3552,16 +3575,14 @@
         changed = true;
       }
     }
-    if (changed && chatMaskOn && wasNear && chatStreamEl) {
-      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
-      pinChatToBottom = true;
-      hideScrollBottomPill();
+    if (chatMaskOn && (changed || forceBottom === true) && shouldPin && chatStreamEl) {
+      pinMaskToBottomReliable();
     }
   }
 
   function applyRevealChangeWithScrollAnchor(msg, nextRevealed, fromUserTap = false) {
     const stream = chatStreamEl;
-    const wasNear = isChatNearBottom();
+    const wasNear = isMaskNearBottom(msg);
     const oldEl = chatNodeMap.get(msg.id);
     const streamRect = stream ? stream.getBoundingClientRect() : null;
     const oldRect = oldEl ? oldEl.getBoundingClientRect() : null;
@@ -3573,11 +3594,10 @@
 
     if (!stream || !chatMaskOn) return;
     const newEl = chatNodeMap.get(msg.id);
+    const shouldPinBottom = wasNear || (fromUserTap && !nextRevealed);
 
-    if (wasNear) {
-      stream.scrollTop = stream.scrollHeight;
-      pinChatToBottom = true;
-      hideScrollBottomPill();
+    if (shouldPinBottom) {
+      pinMaskToBottomReliable();
     } else if (oldRect && streamRect && newEl && newEl.isConnected) {
       const newRect = newEl.getBoundingClientRect();
       const deltaH = newRect.height - oldRect.height;
@@ -3607,9 +3627,8 @@
           img.addEventListener(
             "load",
             () => {
-              if (chatStreamEl && chatMaskOn && (wasNear || isChatNearBottom())) {
-                chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
-                hideScrollBottomPill();
+              if (chatStreamEl && chatMaskOn && (wasNear || isMaskNearBottom(msg))) {
+                pinMaskToBottomReliable();
               }
             },
             { once: true }
@@ -4889,8 +4908,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v59 · TURN"
-          : "Sẵn sàng · v59 · STUN";
+          ? "Sẵn sàng · v60 · TURN"
+          : "Sẵn sàng · v60 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
