@@ -97,6 +97,8 @@
   const optPinkTheme = $("opt-pink-theme");
   const optMaskSeen = $("opt-mask-seen");
   const optTempUnmask10s = $("opt-temp-unmask-10s");
+  const optDblTapBgMask = $("opt-dbltap-bg-mask");
+  const optDblTapBgMaskMain = $("opt-dbltap-bg-mask-main");
   const imgLightbox = $("img-lightbox");
   const imgLightboxImg = $("img-lightbox-img");
   const toastEl = $("toast");
@@ -171,6 +173,7 @@
     autoRemask: false,
     maskSeen: false,
     tempUnmask10s: false,
+    dblTapBgMask: false,
   };
 
   const SVG_GEMINI_ACTIONS =
@@ -2729,14 +2732,46 @@
     }
   }
 
+  const BG_DBL_TAP_IGNORE_SEL =
+    ".c-msg, .c-msg-reactions, .c-react-pill, .c-seen-below, .typing-bubble, .g-prompt-pill, .g-ai-p, .g-ai-li, .g-ai-actions, .g-turn.is-revealed .g-ai-block, .chat-img-thumb, .chat-img-pending, button, a, input, textarea, select, label, img";
+  let lastBgTapAt = 0;
+  let lastBgTapX = 0;
+  let lastBgTapY = 0;
+  let lastBgToggleAt = 0;
+
   if (chatStreamEl) {
     chatStreamEl.addEventListener(
       "scroll",
       () => {
+        lastBgTapAt = 0;
         if (isChatNearBottom()) hideScrollBottomPill();
       },
       { passive: true }
     );
+    chatStreamEl.addEventListener("click", (e) => {
+      if (!maskOpts.dblTapBgMask || !chatOpen) {
+        lastBgTapAt = 0;
+        return;
+      }
+      const targetEl = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
+      if (targetEl && targetEl.closest(BG_DBL_TAP_IGNORE_SEL)) {
+        lastBgTapAt = 0;
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBgToggleAt < 400) return;
+      const cx = typeof e.clientX === "number" ? e.clientX : 0;
+      const cy = typeof e.clientY === "number" ? e.clientY : 0;
+      if (lastBgTapAt > 0 && now - lastBgTapAt <= 320 && Math.hypot(cx - lastBgTapX, cy - lastBgTapY) <= 36) {
+        lastBgTapAt = 0;
+        lastBgToggleAt = now;
+        setChatMask(!chatMaskOn);
+      } else {
+        lastBgTapAt = now;
+        lastBgTapX = cx;
+        lastBgTapY = cy;
+      }
+    });
   }
   if (scrollBottomBtn) {
     scrollBottomBtn.addEventListener("click", () => scrollChatToBottom(true));
@@ -4137,6 +4172,8 @@
     if (optAutoRemaskMain) optAutoRemaskMain.checked = Boolean(maskOpts.autoRemask);
     if (optMaskSeen) optMaskSeen.checked = Boolean(maskOpts.maskSeen);
     if (optTempUnmask10s) optTempUnmask10s.checked = Boolean(maskOpts.tempUnmask10s);
+    if (optDblTapBgMask) optDblTapBgMask.checked = Boolean(maskOpts.dblTapBgMask);
+    if (optDblTapBgMaskMain) optDblTapBgMaskMain.checked = Boolean(maskOpts.dblTapBgMask);
   }
 
   function toggleMaskSettingsSheet(forceOpen) {
@@ -4178,6 +4215,18 @@
       maskOpts.tempUnmask10s = optTempUnmask10s.checked;
       saveMaskOpts();
     });
+  }
+  const handleDblTapBgMaskToggle = (checked) => {
+    maskOpts.dblTapBgMask = Boolean(checked);
+    lastBgTapAt = 0;
+    syncMaskOptsUI();
+    saveMaskOpts();
+  };
+  if (optDblTapBgMask) {
+    optDblTapBgMask.addEventListener("change", () => handleDblTapBgMaskToggle(optDblTapBgMask.checked));
+  }
+  if (optDblTapBgMaskMain) {
+    optDblTapBgMaskMain.addEventListener("change", () => handleDblTapBgMaskToggle(optDblTapBgMaskMain.checked));
   }
 
   function closeInCallChat() {
@@ -4526,9 +4575,11 @@
         maskOpts.autoRemask = Boolean(savedMask.autoRemask);
         maskOpts.maskSeen = Boolean(savedMask.maskSeen);
         maskOpts.tempUnmask10s = Boolean(savedMask.tempUnmask10s);
+        maskOpts.dblTapBgMask = Boolean(savedMask.dblTapBgMask);
       } else {
         maskOpts.autoRemask = false;
         maskOpts.tempUnmask10s = false;
+        maskOpts.dblTapBgMask = false;
       }
     } catch (_) {}
     syncMaskOptsUI();
@@ -4565,8 +4616,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v56 · TURN"
-          : "Sẵn sàng · v56 · STUN";
+          ? "Sẵn sàng · v57 · TURN"
+          : "Sẵn sàng · v57 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

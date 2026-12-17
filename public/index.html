@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000" />
   <title>Workspace</title>
   <link rel="manifest" href="/manifest.json?v=55" />
-  <link rel="stylesheet" href="/ios.css?v=56" />
+  <link rel="stylesheet" href="/ios.css?v=57" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -95,6 +95,10 @@
           <label class="sheet-row-inline">
             <span>Tự chuyển Mask AI khi ẩn app / khóa máy</span>
             <input id="opt-auto-remask-main" class="ios-switch" type="checkbox" />
+          </label>
+          <label class="sheet-row-inline">
+            <span>Chạm đúp vùng trống để chuyển Mask AI</span>
+            <input id="opt-dbltap-bg-mask-main" class="ios-switch" type="checkbox" />
           </label>
         </div>
       </div>
@@ -314,6 +318,10 @@
             <span>Tạm tắt Mask 10 giây (nút ⋮)</span>
             <input id="opt-temp-unmask-10s" class="ios-switch" type="checkbox" />
           </label>
+          <label class="sheet-row-inline">
+            <span>Chạm đúp vùng trống để chuyển Mask</span>
+            <input id="opt-dbltap-bg-mask" class="ios-switch" type="checkbox" />
+          </label>
         </div>
       </div>
     </div>
@@ -362,6 +370,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=56"></script>
+  <script src="/app.js?v=57"></script>
 </body>
 </html>
