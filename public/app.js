@@ -4866,14 +4866,14 @@
   // Static zero-animation privacy mask + battery saver (pauses UI timers while masked or screen locked)
   let maskActive = false;
 
-  // Web Push VAPID notifications (iOS 16.4+ Home Screen PWA, Android Chrome, Desktop)
-  // with automatic fallback to local Android Service Worker notification when VAPID isn't configured yet.
+  // Web Push VAPID notifications — Android-only receive (iOS & desktop still send pushes to Android)
   const ANDROID_NOTIF_PROMPTED_KEY = "voicelite_notif_prompted";
   const ANDROID_NOTIF_ENABLED_KEY = "voicelite_notif_enabled";
   const NOTIF_HIDE_CONTENT_KEY = "voicelite_notif_hide_content";
-  const isIosSafariBrowser = isIOS && !isStandalonePWA;
+  const isIosSafariBrowser = false;
   const isPushApiSupported =
-    !isIosSafariBrowser &&
+    isAndroid &&
+    !isIOS &&
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     typeof Notification !== "undefined";
@@ -5532,8 +5532,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v66 · TURN"
-          : "Sẵn sàng · v66 · STUN";
+          ? "Sẵn sàng · v67 · TURN"
+          : "Sẵn sàng · v67 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

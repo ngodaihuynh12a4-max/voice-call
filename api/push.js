@@ -211,6 +211,9 @@ module.exports = async function handler(req, res) {
 
       await Promise.all(
         rows.map(async (row) => {
+          if (typeof row.endpoint === "string" && row.endpoint.includes("push.apple.com")) {
+            return;
+          }
           const payload = row.hide_content
             ? {
                 title: "Workspace",
