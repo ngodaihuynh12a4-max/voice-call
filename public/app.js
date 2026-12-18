@@ -55,6 +55,8 @@
   const optAndroidNotif = $("opt-android-notif");
   const optNotifHideRow = $("opt-notif-hide-row");
   const optNotifHideContent = $("opt-notif-hide-content");
+  const testNotifRow = $("test-notif-row");
+  const testNotifBtn = $("test-notif-btn");
   const notifStatusNote = $("notif-status-note");
   const notifPromptModal = $("notif-prompt-modal");
   const cancelNotifBtn = $("cancel-notif-btn");
@@ -4880,6 +4882,7 @@
   let androidNotifEnabled = false;
   let notifHideContent = false;
   let webPushActive = false;
+  let lastWebPushError = "";
   let androidNotifPromptTimer = null;
   let swRegPromise = null;
 
@@ -4935,6 +4938,7 @@
     if (isIosSafariBrowser) {
       if (optAndroidNotifRow) optAndroidNotifRow.classList.add("hidden");
       if (optNotifHideRow) optNotifHideRow.classList.add("hidden");
+      if (testNotifRow) testNotifRow.classList.add("hidden");
       if (notifStatusNote) {
         notifStatusNote.textContent =
           "Trên iPhone: bấm Chia sẻ → Thêm vào Màn hình chính rồi mở từ biểu tượng mới để bật thông báo.";
@@ -4945,6 +4949,7 @@
     if (!supportsNotifFeature) {
       if (optAndroidNotifRow) optAndroidNotifRow.classList.add("hidden");
       if (optNotifHideRow) optNotifHideRow.classList.add("hidden");
+      if (testNotifRow) testNotifRow.classList.add("hidden");
       if (notifStatusNote) notifStatusNote.classList.add("hidden");
       return;
     }
@@ -4952,6 +4957,7 @@
     if (optAndroidNotifRow) optAndroidNotifRow.classList.remove("hidden");
     if (optAndroidNotif) optAndroidNotif.checked = isOn;
     if (optNotifHideRow) optNotifHideRow.classList.toggle("hidden", !isOn);
+    if (testNotifRow) testNotifRow.classList.toggle("hidden", !(isOn && appConfig.hasWebPush));
     if (optNotifHideContent) optNotifHideContent.checked = Boolean(notifHideContent);
 
     if (notifStatusNote) {
@@ -4960,8 +4966,12 @@
         note = "Trình duyệt đang chặn thông báo. Hãy bật lại trong Cài đặt trình duyệt.";
       } else if (isOn && isPushApiSupported && appConfig.mode === "supabase" && !appConfig.hasWebPush) {
         note = "Chưa cấu hình khóa Web Push trên Vercel (tạm thời chỉ báo khi còn mở tab).";
+      } else if (isOn && lastWebPushError) {
+        note = `Lỗi đăng ký Push: ${lastWebPushError}`;
       } else if (isOn && notifHideContent) {
         note = 'Đang ẩn nội dung: chỉ hiện "Workspace · Có cập nhật mới".';
+      } else if (isOn && webPushActive) {
+        note = "Web Push đã sẵn sàng (nhận được cả khi đóng app).";
       }
       notifStatusNote.textContent = note;
       notifStatusNote.classList.toggle("hidden", !note);
@@ -4994,13 +5004,17 @@
   }
 
   async function subscribeWebPush() {
+    lastWebPushError = "";
     if (!isPushApiSupported || !appConfig.hasWebPush || !appConfig.vapidPublicKey) {
       webPushActive = false;
       return false;
     }
     try {
       const reg = await ensureNotificationSw();
-      if (!reg || !reg.pushManager) return false;
+      if (!reg || !reg.pushManager) {
+        lastWebPushError = "Service Worker chưa hỗ trợ PushManager";
+        return false;
+      }
       let sub = await reg.pushManager.getSubscription();
       if (!sub) {
         sub = await reg.pushManager.subscribe({
@@ -5019,10 +5033,17 @@
           hideContent: notifHideContent,
         }),
       });
-      webPushActive = res.ok;
-      return res.ok;
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        lastWebPushError = errData.error || `HTTP ${res.status}`;
+        webPushActive = false;
+        return false;
+      }
+      webPushActive = true;
+      return true;
     } catch (err) {
       console.warn("Web Push subscribe error:", err);
+      lastWebPushError = (err && err.message) || "Không đăng ký được Push";
       webPushActive = false;
       return false;
     }
@@ -5133,6 +5154,8 @@
       syncAndroidNotifUI();
       return;
     }
+    // Pre-register Service Worker immediately so iOS Safari PWA does not lose user-gesture when tapping "Cho phép"
+    ensureNotificationSw();
     androidNotifEnabled = loadAndroidNotifPref();
     syncAndroidNotifUI();
     if (Notification.permission === "granted") {
@@ -5207,6 +5230,51 @@
       updateWebPushPrefs();
       syncAndroidNotifUI();
       showToast(notifHideContent ? "Đã bật ẩn nội dung thông báo" : "Đã tắt ẩn nội dung thông báo");
+    });
+  }
+  if (testNotifBtn) {
+    testNotifBtn.addEventListener("click", async () => {
+      if (!appConfig.hasWebPush) {
+        showToast("Chưa cấu hình khóa Web Push trên Vercel");
+        return;
+      }
+      testNotifBtn.disabled = true;
+      testNotifBtn.textContent = "Đang gửi...";
+      try {
+        if (!webPushActive) await subscribeWebPush();
+        const reg = await ensureNotificationSw();
+        const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+        if (!sub) {
+          showToast(lastWebPushError || "Chưa có mã đăng ký Push");
+          syncAndroidNotifUI();
+          return;
+        }
+        const subJson = sub.toJSON();
+        const res = await fetch("/api/push", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "test",
+            endpoint: subJson.endpoint,
+            keys: subJson.keys,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          lastWebPushError = "";
+          showToast("Đã gửi thử — kiểm tra thông báo!");
+        } else {
+          lastWebPushError = `${data.status || res.status}: ${data.error || "Thất bại"}`;
+          showToast(`Lỗi gửi: ${lastWebPushError}`);
+        }
+      } catch (err) {
+        lastWebPushError = (err && err.message) || "Lỗi mạng";
+        showToast(`Lỗi gửi: ${lastWebPushError}`);
+      } finally {
+        testNotifBtn.disabled = false;
+        testNotifBtn.textContent = "Gửi thử";
+        syncAndroidNotifUI();
+      }
     });
   }
   syncAndroidNotifUI();
@@ -5464,8 +5532,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v65 · TURN"
-          : "Sẵn sàng · v65 · STUN";
+          ? "Sẵn sàng · v66 · TURN"
+          : "Sẵn sàng · v66 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

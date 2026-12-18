@@ -11,8 +11,8 @@
   <title>Workspace</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
-  <link rel="manifest" href="/manifest.json?v=65" />
-  <link rel="stylesheet" href="/ios.css?v=65" />
+  <link rel="manifest" href="/manifest.json?v=66" />
+  <link rel="stylesheet" href="/ios.css?v=66" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -111,6 +111,10 @@
             <span>Ẩn nội dung thông báo</span>
             <input id="opt-notif-hide-content" class="ios-switch" type="checkbox" />
           </label>
+          <div id="test-notif-row" class="sheet-row-inline hidden">
+            <span>Kiểm tra thông báo máy này</span>
+            <button id="test-notif-btn" type="button" class="sheet-session-btn">Gửi thử</button>
+          </div>
           <div id="notif-status-note" class="sheet-note hidden"></div>
           <label class="sheet-row-inline">
             <span>Tự chuyển Mask AI khi ẩn app / khóa máy</span>
@@ -402,6 +406,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=65"></script>
+  <script src="/app.js?v=66"></script>
 </body>
 </html>

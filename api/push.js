@@ -2,7 +2,25 @@ const webpush = require("web-push");
 
 const TABLE = "push_subscriptions";
 
-function getEnv() {
+function normalizeVapidSubject(raw, req) {
+  let s = String(raw || "").trim();
+  const isBadLocal = !s || /(@localhost|\blocalhost\b|\.local\b)/i.test(s);
+  if (isBadLocal) {
+    const host = req && req.headers && req.headers["x-forwarded-host"] || (req && req.headers && req.headers.host) || "";
+    const cleanHost = String(host).split(",")[0].trim();
+    if (cleanHost && !/localhost|\.local|^127\.|^192\.168\./i.test(cleanHost)) {
+      return `https://${cleanHost}`;
+    }
+    return "https://voice-call-five.vercel.app";
+  }
+  if (!/^mailto:|^https:\/\//i.test(s)) {
+    if (s.includes("@")) return `mailto:${s}`;
+    return `https://${s}`;
+  }
+  return s;
+}
+
+function getEnv(req) {
   const supabaseUrl = (
     process.env.SUPABASE_URL ||
     process.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -18,7 +36,7 @@ function getEnv() {
   ).trim();
   const vapidPublicKey = (process.env.VAPID_PUBLIC_KEY || "").trim();
   const vapidPrivateKey = (process.env.VAPID_PRIVATE_KEY || "").trim();
-  const vapidSubject = (process.env.VAPID_SUBJECT || "mailto:admin@workspace.local").trim();
+  const vapidSubject = normalizeVapidSubject(process.env.VAPID_SUBJECT, req);
   return { supabaseUrl, serviceKey, vapidPublicKey, vapidPrivateKey, vapidSubject };
 }
 
@@ -76,7 +94,7 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ ok: false, error: "Method not allowed" });
   }
 
-  const env = getEnv();
+  const env = getEnv(req);
   const missing = getMissingEnv(env);
   if (missing.length > 0) {
     return res.status(503).json({
@@ -189,6 +207,8 @@ module.exports = async function handler(req, res) {
       let failed = 0;
       let removed = 0;
 
+      const errors = [];
+
       await Promise.all(
         rows.map(async (row) => {
           const payload = row.hide_content
@@ -221,12 +241,51 @@ module.exports = async function handler(req, res) {
               await deleteEndpoint(env, row.endpoint);
             } else {
               failed += 1;
+              let host = "";
+              try { host = new URL(row.endpoint).host; } catch (_) {}
+              errors.push({
+                host,
+                status: code || 0,
+                body: cleanStr((err && (err.body || err.message)) || "unknown", 140),
+              });
             }
           }
         })
       );
 
-      return res.status(200).json({ ok: true, sent, failed, removed });
+      return res.status(200).json({ ok: true, sent, failed, removed, errors: errors.length ? errors : undefined });
+    }
+
+    if (action === "test") {
+      const endpoint = typeof body.endpoint === "string" ? body.endpoint.trim() : "";
+      const p256dh = body.keys && typeof body.keys.p256dh === "string" ? body.keys.p256dh.trim() : "";
+      const auth = body.keys && typeof body.keys.auth === "string" ? body.keys.auth.trim() : "";
+      if (!endpoint.startsWith("https://") || !p256dh || !auth) {
+        return res.status(400).json({ ok: false, error: "Chưa có mã đăng ký Push trên máy này" });
+      }
+      webpush.setVapidDetails(env.vapidSubject, env.vapidPublicKey, env.vapidPrivateKey);
+      const payload = {
+        title: "Workspace",
+        body: "Thông báo thử thành công!",
+        tag: "workspace-test",
+        url: "/",
+      };
+      try {
+        await webpush.sendNotification(
+          { endpoint, keys: { p256dh, auth } },
+          JSON.stringify(payload),
+          { TTL: 60, urgency: "high" }
+        );
+        return res.status(200).json({ ok: true, subject: env.vapidSubject });
+      } catch (err) {
+        const code = err && (err.statusCode || err.status);
+        return res.status(502).json({
+          ok: false,
+          status: code || 0,
+          error: cleanStr((err && (err.body || err.message)) || "Push failed", 180),
+          subject: env.vapidSubject,
+        });
+      }
     }
 
     return res.status(400).json({ ok: false, error: "Unknown action" });
