@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000" />
   <title>Workspace</title>
   <link rel="manifest" href="/manifest.json?v=55" />
-  <link rel="stylesheet" href="/ios.css?v=61" />
+  <link rel="stylesheet" href="/ios.css?v=62" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -96,6 +96,10 @@
           <label class="sheet-row-inline">
             <span>Chế độ màu hồng tin nhắn</span>
             <input id="opt-pink-theme" class="ios-switch" type="checkbox" checked />
+          </label>
+          <label id="opt-android-notif-row" class="sheet-row-inline hidden">
+            <span>Thông báo tin nhắn (khi ẩn app)</span>
+            <input id="opt-android-notif" class="ios-switch" type="checkbox" />
           </label>
           <label class="sheet-row-inline">
             <span>Tự chuyển Mask AI khi ẩn app / khóa máy</span>
@@ -282,6 +286,22 @@
       </div>
     </div>
 
+    <!-- iOS Alert Dialog xin quyền Thông báo lần đầu (chỉ hiện trên Android) -->
+    <div id="notif-prompt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
+      <div class="ios-alert">
+        <div class="ios-alert-body">
+          <h2 id="notif-modal-title">Cho phép thông báo?</h2>
+          <p id="notif-modal-desc">
+            Nhận thông báo khi có tin nhắn mới trong lúc ẩn trình duyệt.
+          </p>
+        </div>
+        <div class="ios-alert-actions">
+          <button id="cancel-notif-btn" type="button" class="ios-alert-btn">Để sau</button>
+          <button id="confirm-notif-btn" type="button" class="ios-alert-btn">Cho phép</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Màn hình che AI Training (tĩnh hoàn toàn, 0 hiệu ứng, siêu tiết kiệm pin OLED) -->
     <section id="privacy-mask" class="privacy-mask hidden" aria-label="AI Acoustic Training">
       <div class="mask-hero">
@@ -371,6 +391,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=61"></script>
+  <script src="/app.js?v=62"></script>
 </body>
 </html>
