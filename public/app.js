@@ -3112,6 +3112,32 @@
     hideAllRevealedMessages(true);
   }
 
+  function startMaskHoldAll(e, delayMs, requireBgOpt) {
+    if (e.pointerType === "mouse" && e.button !== 0) return false;
+    if (maskHoldMode || maskHoldTimer) return false;
+    if (
+      (maskSettingsSheet && !maskSettingsSheet.classList.contains("hidden")) ||
+      (imgLightbox && !imgLightbox.classList.contains("hidden")) ||
+      (audioPanel && !audioPanel.classList.contains("hidden"))
+    ) {
+      return false;
+    }
+    maskHoldPointerId = e.pointerId;
+    maskHoldStartX = typeof e.clientX === "number" ? e.clientX : 0;
+    maskHoldStartY = typeof e.clientY === "number" ? e.clientY : 0;
+    maskHoldTimer = setTimeout(() => {
+      maskHoldTimer = null;
+      if (!chatMaskOn || !chatOpen || (requireBgOpt && !maskOpts.holdPeekBg)) {
+        maskHoldPointerId = null;
+        return;
+      }
+      maskHoldMode = "all";
+      maskHoldMsgId = null;
+      revealAllMessagesForPeek();
+    }, delayMs);
+    return true;
+  }
+
   if (chatStreamEl) {
     chatStreamEl.addEventListener("touchstart", cancelMaskSwitchScroll, { passive: true });
     chatStreamEl.addEventListener("wheel", cancelMaskSwitchScroll, { passive: true });
@@ -3143,32 +3169,25 @@
     });
     chatStreamEl.addEventListener("pointerdown", (e) => {
       if (!chatMaskOn || !chatOpen || !maskOpts.holdPeekBg) return;
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      if (maskHoldMode || maskHoldTimer) return;
-      if (
-        (maskSettingsSheet && !maskSettingsSheet.classList.contains("hidden")) ||
-        (imgLightbox && !imgLightbox.classList.contains("hidden"))
-      ) {
-        return;
-      }
       const targetEl = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
       if (targetEl && (targetEl.closest(MASK_HOLD_HARD_IGNORE_SEL) || targetEl.closest(MASK_HOLD_MSG_TARGET_SEL))) {
         return;
       }
+      startMaskHoldAll(e, MASK_HOLD_DELAY_MS, true);
+    });
+  }
 
-      maskHoldPointerId = e.pointerId;
-      maskHoldStartX = typeof e.clientX === "number" ? e.clientX : 0;
-      maskHoldStartY = typeof e.clientY === "number" ? e.clientY : 0;
-      maskHoldTimer = setTimeout(() => {
-        maskHoldTimer = null;
-        if (!chatMaskOn || !chatOpen || !maskOpts.holdPeekBg) {
-          maskHoldPointerId = null;
-          return;
-        }
-        maskHoldMode = "all";
-        maskHoldMsgId = null;
-        revealAllMessagesForPeek();
-      }, MASK_HOLD_DELAY_MS);
+  if (chatSendBtn) {
+    const isGeminiMicActive = () =>
+      Boolean(chatMaskOn && chatOpen && (!chatInput || !chatInput.value.trim()));
+    chatSendBtn.addEventListener("contextmenu", (e) => {
+      if (isGeminiMicActive()) e.preventDefault();
+    });
+    chatSendBtn.addEventListener("pointerdown", (e) => {
+      if (!isGeminiMicActive()) return;
+      if (startMaskHoldAll(e, 150, false)) {
+        e.preventDefault();
+      }
     });
   }
 
@@ -5253,8 +5272,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v62 · TURN"
-          : "Sẵn sàng · v62 · STUN";
+          ? "Sẵn sàng · v63 · TURN"
+          : "Sẵn sàng · v63 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

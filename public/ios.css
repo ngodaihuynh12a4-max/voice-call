@@ -1247,6 +1247,12 @@ body.theme-pink .sheet-session-btn.is-disconnected {
   -webkit-touch-callout: none;
 }
 
+.chat-screen.is-ai-mask .chat-composer-send {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .chat-empty-state {
   margin: auto;
   text-align: center;
