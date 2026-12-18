@@ -53,6 +53,9 @@
   const optVoiceConnected = $("opt-voice-connected");
   const optAndroidNotifRow = $("opt-android-notif-row");
   const optAndroidNotif = $("opt-android-notif");
+  const optNotifHideRow = $("opt-notif-hide-row");
+  const optNotifHideContent = $("opt-notif-hide-content");
+  const notifStatusNote = $("notif-status-note");
   const notifPromptModal = $("notif-prompt-modal");
   const cancelNotifBtn = $("cancel-notif-btn");
   const confirmNotifBtn = $("confirm-notif-btn");
@@ -118,6 +121,8 @@
       { urls: "stun:stun.cloudflare.com:3478" },
     ],
     hasTurn: false,
+    hasWebPush: false,
+    vapidPublicKey: "",
     maxPeers: 6,
   };
 
@@ -411,6 +416,7 @@
     const ok = signaling.sendChatNudge(myName);
     if (!ok) return;
     lastNudgeSentAt = now;
+    triggerWebPushNotification(myName, "Bạn có tin nhắn mới", "nudge");
     if (geminiNudgeBtn) {
       geminiNudgeBtn.classList.add("is-nudged");
       clearTimeout(nudgeFlashTimer);
@@ -4433,6 +4439,7 @@
         return;
       }
     }
+    triggerWebPushNotification(myName, "Đã gửi một hình ảnh", "image");
     addChatMessage(myName, "", true, dataUrl, msgId);
   }
 
@@ -4487,6 +4494,7 @@
             return;
           }
         }
+        triggerWebPushNotification(myName, "Đã gửi một hình ảnh", "image");
         addChatMessage(myName, "", true, dataUrl, msgId);
       } finally {
         URL.revokeObjectURL(objUrl);
@@ -4844,6 +4852,7 @@
       chatInput.value = "";
       clearReplyTarget();
       syncComposerIcons();
+      triggerWebPushNotification(myName, text, "chat");
       addChatMessage(myName, text, true, "", msgId, { replyTo: activeReply });
     });
   }
@@ -4855,16 +4864,36 @@
   // Static zero-animation privacy mask + battery saver (pauses UI timers while masked or screen locked)
   let maskActive = false;
 
-  // Android-only background chat notifications (strictly skipped on iOS & desktop)
+  // Web Push VAPID notifications (iOS 16.4+ Home Screen PWA, Android Chrome, Desktop)
+  // with automatic fallback to local Android Service Worker notification when VAPID isn't configured yet.
   const ANDROID_NOTIF_PROMPTED_KEY = "voicelite_notif_prompted";
   const ANDROID_NOTIF_ENABLED_KEY = "voicelite_notif_enabled";
-  const supportsAndroidNotif = isAndroid && !isIOS && typeof Notification !== "undefined";
+  const NOTIF_HIDE_CONTENT_KEY = "voicelite_notif_hide_content";
+  const isIosSafariBrowser = isIOS && !isStandalonePWA;
+  const isPushApiSupported =
+    !isIosSafariBrowser &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    typeof Notification !== "undefined";
+  const canUseLocalAndroidFallback = isAndroid && !isIOS && typeof Notification !== "undefined";
+  const supportsNotifFeature = isPushApiSupported || canUseLocalAndroidFallback;
   let androidNotifEnabled = false;
+  let notifHideContent = false;
+  let webPushActive = false;
   let androidNotifPromptTimer = null;
   let swRegPromise = null;
 
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = window.atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
   function loadAndroidNotifPref() {
-    if (!supportsAndroidNotif) return false;
+    if (!supportsNotifFeature) return false;
     if (Notification.permission !== "granted") return false;
     try {
       return localStorage.getItem(ANDROID_NOTIF_ENABLED_KEY) !== "0";
@@ -4873,10 +4902,26 @@
     }
   }
 
+  function loadNotifHideContentPref() {
+    try {
+      return localStorage.getItem(NOTIF_HIDE_CONTENT_KEY) === "1";
+    } catch (_) {
+      return false;
+    }
+  }
+  notifHideContent = loadNotifHideContentPref();
+
   function saveAndroidNotifPref(enabled) {
     androidNotifEnabled = Boolean(enabled);
     try {
       localStorage.setItem(ANDROID_NOTIF_ENABLED_KEY, androidNotifEnabled ? "1" : "0");
+    } catch (_) {}
+  }
+
+  function saveNotifHideContentPref(hide) {
+    notifHideContent = Boolean(hide);
+    try {
+      localStorage.setItem(NOTIF_HIDE_CONTENT_KEY, notifHideContent ? "1" : "0");
     } catch (_) {}
   }
 
@@ -4887,13 +4932,39 @@
   }
 
   function syncAndroidNotifUI() {
-    if (!supportsAndroidNotif) {
+    if (isIosSafariBrowser) {
       if (optAndroidNotifRow) optAndroidNotifRow.classList.add("hidden");
+      if (optNotifHideRow) optNotifHideRow.classList.add("hidden");
+      if (notifStatusNote) {
+        notifStatusNote.textContent =
+          "Trên iPhone: bấm Chia sẻ → Thêm vào Màn hình chính rồi mở từ biểu tượng mới để bật thông báo.";
+        notifStatusNote.classList.remove("hidden");
+      }
       return;
     }
+    if (!supportsNotifFeature) {
+      if (optAndroidNotifRow) optAndroidNotifRow.classList.add("hidden");
+      if (optNotifHideRow) optNotifHideRow.classList.add("hidden");
+      if (notifStatusNote) notifStatusNote.classList.add("hidden");
+      return;
+    }
+    const isOn = Notification.permission === "granted" && androidNotifEnabled;
     if (optAndroidNotifRow) optAndroidNotifRow.classList.remove("hidden");
-    if (optAndroidNotif) {
-      optAndroidNotif.checked = Notification.permission === "granted" && androidNotifEnabled;
+    if (optAndroidNotif) optAndroidNotif.checked = isOn;
+    if (optNotifHideRow) optNotifHideRow.classList.toggle("hidden", !isOn);
+    if (optNotifHideContent) optNotifHideContent.checked = Boolean(notifHideContent);
+
+    if (notifStatusNote) {
+      let note = "";
+      if (Notification.permission === "denied") {
+        note = "Trình duyệt đang chặn thông báo. Hãy bật lại trong Cài đặt trình duyệt.";
+      } else if (isOn && isPushApiSupported && appConfig.mode === "supabase" && !appConfig.hasWebPush) {
+        note = "Chưa cấu hình khóa Web Push trên Vercel (tạm thời chỉ báo khi còn mở tab).";
+      } else if (isOn && notifHideContent) {
+        note = 'Đang ẩn nội dung: chỉ hiện "Workspace · Có cập nhật mới".';
+      }
+      notifStatusNote.textContent = note;
+      notifStatusNote.classList.toggle("hidden", !note);
     }
   }
 
@@ -4906,7 +4977,7 @@
   }
 
   async function ensureNotificationSw() {
-    if (!supportsAndroidNotif || !("serviceWorker" in navigator)) return null;
+    if (!supportsNotifFeature || !("serviceWorker" in navigator)) return null;
     if (!swRegPromise) {
       swRegPromise = navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
@@ -4922,27 +4993,126 @@
     }
   }
 
-  async function enableAndroidNotifFromGesture() {
-    if (!supportsAndroidNotif) return false;
-    markAndroidNotifPrompted();
-    if (Notification.permission === "granted") {
-      saveAndroidNotifPref(true);
-      syncAndroidNotifUI();
-      ensureNotificationSw();
-      return true;
-    }
-    if (Notification.permission === "denied") {
-      saveAndroidNotifPref(false);
-      syncAndroidNotifUI();
-      showToast("Hãy bật Thông báo trong Cài đặt Chrome");
+  async function subscribeWebPush() {
+    if (!isPushApiSupported || !appConfig.hasWebPush || !appConfig.vapidPublicKey) {
+      webPushActive = false;
       return false;
     }
     try {
-      const result = await Notification.requestPermission();
+      const reg = await ensureNotificationSw();
+      if (!reg || !reg.pushManager) return false;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(appConfig.vapidPublicKey),
+        });
+      }
+      const res = await fetch("/api/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "subscribe",
+          room: DEFAULT_ROOM_ID,
+          deviceId: localDeviceId,
+          subscription: sub.toJSON(),
+          hideContent: notifHideContent,
+        }),
+      });
+      webPushActive = res.ok;
+      return res.ok;
+    } catch (err) {
+      console.warn("Web Push subscribe error:", err);
+      webPushActive = false;
+      return false;
+    }
+  }
+
+  async function unsubscribeWebPush() {
+    webPushActive = false;
+    let endpoint = "";
+    try {
+      if (isPushApiSupported && "serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/");
+        const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+        if (sub) {
+          endpoint = sub.endpoint || "";
+          await sub.unsubscribe().catch(() => {});
+        }
+      }
+    } catch (_) {}
+    if (appConfig.hasWebPush) {
+      fetch("/api/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "unsubscribe",
+          endpoint,
+          deviceId: localDeviceId,
+        }),
+      }).catch(() => {});
+    }
+  }
+
+  async function updateWebPushPrefs() {
+    if (!appConfig.hasWebPush || !webPushActive) return;
+    let endpoint = "";
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      if (sub) endpoint = sub.endpoint || "";
+    } catch (_) {}
+    fetch("/api/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_prefs",
+        endpoint,
+        deviceId: localDeviceId,
+        hideContent: notifHideContent,
+      }),
+    }).catch(() => {});
+  }
+
+  function triggerWebPushNotification(senderName, bodyText, kind = "chat") {
+    if (!appConfig.hasWebPush || appConfig.mode !== "supabase") return;
+    fetch("/api/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+      body: JSON.stringify({
+        action: "send",
+        room: DEFAULT_ROOM_ID,
+        senderDeviceId: localDeviceId,
+        senderName: (senderName || "Thành viên").trim(),
+        body: (bodyText || "Bạn có tin nhắn mới").trim(),
+        kind,
+      }),
+    }).catch(() => {});
+  }
+
+  async function enableAndroidNotifFromGesture() {
+    if (!supportsNotifFeature) return false;
+    markAndroidNotifPrompted();
+    if (Notification.permission === "denied") {
+      saveAndroidNotifPref(false);
+      syncAndroidNotifUI();
+      showToast("Hãy bật Thông báo trong Cài đặt trình duyệt");
+      return false;
+    }
+    try {
+      const result =
+        Notification.permission === "granted"
+          ? "granted"
+          : await Notification.requestPermission();
       if (result === "granted") {
         saveAndroidNotifPref(true);
+        if (isPushApiSupported && appConfig.hasWebPush) {
+          await subscribeWebPush();
+        } else {
+          ensureNotificationSw();
+        }
         syncAndroidNotifUI();
-        ensureNotificationSw();
         showToast("Đã bật thông báo tin nhắn");
         return true;
       }
@@ -4958,12 +5128,22 @@
   }
 
   function requestAndroidNotificationPermission() {
-    if (!supportsAndroidNotif) return;
+    notifHideContent = loadNotifHideContentPref();
+    if (!supportsNotifFeature) {
+      syncAndroidNotifUI();
+      return;
+    }
     androidNotifEnabled = loadAndroidNotifPref();
     syncAndroidNotifUI();
     if (Notification.permission === "granted") {
       markAndroidNotifPrompted();
-      if (androidNotifEnabled) ensureNotificationSw();
+      if (androidNotifEnabled) {
+        if (isPushApiSupported && appConfig.hasWebPush) {
+          subscribeWebPush().then(() => syncAndroidNotifUI());
+        } else {
+          ensureNotificationSw();
+        }
+      }
       return;
     }
     if (Notification.permission !== "default") return;
@@ -4972,11 +5152,11 @@
       alreadyPrompted = localStorage.getItem(ANDROID_NOTIF_PROMPTED_KEY) === "1";
     } catch (_) {}
     if (alreadyPrompted) return;
-    // Show an in-app prompt on first visit so clicking "Cho phép" provides a real user gesture for Chrome Android
+    // Show an in-app prompt on first visit so clicking "Cho phép" provides a real user gesture (required by Chrome & iOS PWA)
     if (androidNotifPromptTimer) clearTimeout(androidNotifPromptTimer);
     androidNotifPromptTimer = setTimeout(() => {
       androidNotifPromptTimer = null;
-      if (!supportsAndroidNotif || Notification.permission !== "default") return;
+      if (!supportsNotifFeature || Notification.permission !== "default") return;
       if (chatMaskOn || maskActive) return;
       if (speakerConfirmModal && !speakerConfirmModal.classList.contains("hidden")) return;
       if (notifPromptModal) notifPromptModal.classList.remove("hidden");
@@ -5006,7 +5186,7 @@
   }
   if (optAndroidNotif) {
     optAndroidNotif.addEventListener("change", async () => {
-      if (!supportsAndroidNotif) {
+      if (!supportsNotifFeature) {
         optAndroidNotif.checked = false;
         return;
       }
@@ -5015,24 +5195,36 @@
         if (!ok) optAndroidNotif.checked = false;
       } else {
         saveAndroidNotifPref(false);
+        await unsubscribeWebPush();
         syncAndroidNotifUI();
         showToast("Đã tắt thông báo tin nhắn");
       }
     });
   }
+  if (optNotifHideContent) {
+    optNotifHideContent.addEventListener("change", () => {
+      saveNotifHideContentPref(optNotifHideContent.checked);
+      updateWebPushPrefs();
+      syncAndroidNotifUI();
+      showToast(notifHideContent ? "Đã bật ẩn nội dung thông báo" : "Đã tắt ẩn nội dung thông báo");
+    });
+  }
   syncAndroidNotifUI();
 
   async function showAndroidBackgroundNotification(senderName, messageText) {
-    if (!supportsAndroidNotif) return;
+    // Skip local fallback when Web Push is active (SW push event delivers it without duplicates)
+    if (webPushActive || !canUseLocalAndroidFallback) return;
     if (!document.hidden && (typeof document.hasFocus !== "function" || document.hasFocus())) return;
     if (maskActive || (chatOpen && chatMaskOn)) return;
     if (Notification.permission !== "granted" || !androidNotifEnabled) return;
 
-    const cleanName = (senderName || "Người kia").trim();
-    const cleanBody = (messageText || "Bạn có tin nhắn mới").trim();
+    const title = notifHideContent ? "Workspace" : (senderName || "Người kia").trim();
+    const cleanBody = notifHideContent ? "Có cập nhật mới" : (messageText || "Bạn có tin nhắn mới").trim();
     const opts = {
       body: cleanBody,
-      tag: "voicelite-chat-msg",
+      icon: "/icon-192.png",
+      badge: "/badge-72.png",
+      tag: "workspace-msg",
       renotify: true,
       silent: false,
       vibrate: [120, 60, 120],
@@ -5041,13 +5233,13 @@
     try {
       const reg = await ensureNotificationSw();
       if (reg && typeof reg.showNotification === "function") {
-        await reg.showNotification(cleanName, opts);
+        await reg.showNotification(title, opts);
         return;
       }
     } catch (_) {}
 
     try {
-      new Notification(`${cleanName}: ${cleanBody}`, { tag: "voicelite-chat-msg" });
+      new Notification(`${title}: ${cleanBody}`, { tag: "workspace-msg", icon: "/icon-192.png" });
     } catch (_) {}
   }
 
@@ -5272,8 +5464,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v64 · TURN"
-          : "Sẵn sàng · v64 · STUN";
+          ? "Sẵn sàng · v65 · TURN"
+          : "Sẵn sàng · v65 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

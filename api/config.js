@@ -103,6 +103,15 @@ module.exports = async function handler(_req, res) {
     }
   }
 
+  const vapidPublicKey = (process.env.VAPID_PUBLIC_KEY || "").trim();
+  const vapidPrivateKey = (process.env.VAPID_PRIVATE_KEY || "").trim();
+  const supabaseServiceKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    ""
+  ).trim();
+  const hasWebPush = Boolean(vapidPublicKey && vapidPrivateKey && supabaseServiceKey && supabaseUrl);
+
   const missing = [];
   if (!supabaseUrl) missing.push("SUPABASE_URL");
   if (!supabaseAnonKey) missing.push("SUPABASE_ANON_KEY");
@@ -115,6 +124,8 @@ module.exports = async function handler(_req, res) {
     supabaseAnonKey: supabaseAnonKey || undefined,
     iceServers,
     hasTurn,
+    hasWebPush,
+    vapidPublicKey: hasWebPush ? vapidPublicKey : undefined,
     maxPeers: 6,
   });
 };

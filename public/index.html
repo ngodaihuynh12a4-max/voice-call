@@ -4,9 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Workspace" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Workspace</title>
-  <link rel="manifest" href="/manifest.json?v=55" />
-  <link rel="stylesheet" href="/ios.css?v=64" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="manifest" href="/manifest.json?v=65" />
+  <link rel="stylesheet" href="/ios.css?v=65" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -98,9 +104,14 @@
             <input id="opt-pink-theme" class="ios-switch" type="checkbox" checked />
           </label>
           <label id="opt-android-notif-row" class="sheet-row-inline hidden">
-            <span>Thông báo tin nhắn (khi ẩn app)</span>
+            <span>Thông báo tin nhắn</span>
             <input id="opt-android-notif" class="ios-switch" type="checkbox" />
           </label>
+          <label id="opt-notif-hide-row" class="sheet-row-inline hidden">
+            <span>Ẩn nội dung thông báo</span>
+            <input id="opt-notif-hide-content" class="ios-switch" type="checkbox" />
+          </label>
+          <div id="notif-status-note" class="sheet-note hidden"></div>
           <label class="sheet-row-inline">
             <span>Tự chuyển Mask AI khi ẩn app / khóa máy</span>
             <input id="opt-auto-remask-main" class="ios-switch" type="checkbox" />
@@ -286,13 +297,13 @@
       </div>
     </div>
 
-    <!-- iOS Alert Dialog xin quyền Thông báo lần đầu (chỉ hiện trên Android) -->
+    <!-- iOS Alert Dialog xin quyền Thông báo lần đầu -->
     <div id="notif-prompt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
       <div class="ios-alert">
         <div class="ios-alert-body">
           <h2 id="notif-modal-title">Cho phép thông báo?</h2>
           <p id="notif-modal-desc">
-            Nhận thông báo khi có tin nhắn mới trong lúc ẩn trình duyệt.
+            Nhận thông báo khi có tin nhắn mới kể cả khi đã đóng trình duyệt.
           </p>
         </div>
         <div class="ios-alert-actions">
@@ -391,6 +402,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=64"></script>
+  <script src="/app.js?v=65"></script>
 </body>
 </html>
