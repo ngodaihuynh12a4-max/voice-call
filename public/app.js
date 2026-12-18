@@ -3860,13 +3860,13 @@
       return;
     }
     applyRevealChangeWithScrollAnchor(msg, true, true);
-    // Auto-hide revealed message after 5 seconds (single one-shot timer -> 0 background polling)
+    // Auto-hide revealed message after 2 seconds (single one-shot timer -> 0 background polling)
     msg.hideTimer = setTimeout(() => {
       msg.hideTimer = null;
       if (msg.revealed) {
         applyRevealChangeWithScrollAnchor(msg, false, false);
       }
-    }, 5000);
+    }, 2000);
   }
 
   function renderChatStream(scrollToBottom = true) {
@@ -5272,8 +5272,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v63 · TURN"
-          : "Sẵn sàng · v63 · STUN";
+          ? "Sẵn sàng · v64 · TURN"
+          : "Sẵn sàng · v64 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
