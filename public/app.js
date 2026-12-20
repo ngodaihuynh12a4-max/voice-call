@@ -3049,7 +3049,9 @@
   function scrollChatToBottom(smooth = false) {
     if (!chatStreamEl) return;
     hideScrollBottomPill();
-    const targetTop = !chatMaskOn ? 0 : chatStreamEl.scrollHeight;
+    const targetTop = !chatMaskOn
+      ? 0
+      : Math.max(0, chatStreamEl.scrollHeight - chatStreamEl.clientHeight);
     if (smooth && typeof chatStreamEl.scrollTo === "function") {
       chatStreamEl.scrollTo({ top: targetTop, behavior: "smooth" });
     } else {
@@ -3092,9 +3094,10 @@
     hideScrollBottomPill();
     const snap = () => {
       if (token !== maskScrollToken || !chatStreamEl || !chatMaskOn) return;
-      chatStreamEl.scrollTop = chatStreamEl.scrollHeight;
+      void chatStreamEl.offsetHeight;
       const maxScroll = Math.max(0, chatStreamEl.scrollHeight - chatStreamEl.clientHeight);
-      if (maxScroll - chatStreamEl.scrollTop > 4) {
+      chatStreamEl.scrollTop = maxScroll;
+      if (maxScroll > 4 && maxScroll - chatStreamEl.scrollTop > 4) {
         const lastEl = chatListEl && chatListEl.lastElementChild;
         if (lastEl && typeof lastEl.scrollIntoView === "function") {
           try {
@@ -3122,7 +3125,7 @@
       if (token !== maskScrollToken || !chatStreamEl) return;
       const maxScroll = Math.max(0, chatStreamEl.scrollHeight - chatStreamEl.clientHeight);
       if (maxScroll <= 2) {
-        chatStreamEl.scrollTop = !chatMaskOn ? 0 : chatStreamEl.scrollHeight;
+        chatStreamEl.scrollTop = 0;
         return;
       }
       const targetTop = !chatMaskOn ? 0 : maxScroll;
@@ -3141,13 +3144,14 @@
         }
         requestAnimationFrame(() => {
           if (token !== maskScrollToken || !chatStreamEl) return;
+          const finalMax = Math.max(0, chatStreamEl.scrollHeight - chatStreamEl.clientHeight);
           chatStreamEl.scrollTo({
-            top: !chatMaskOn ? 0 : chatStreamEl.scrollHeight,
+            top: !chatMaskOn ? 0 : finalMax,
             behavior: "smooth",
           });
         });
       } else {
-        chatStreamEl.scrollTop = !chatMaskOn ? 0 : chatStreamEl.scrollHeight;
+        chatStreamEl.scrollTop = !chatMaskOn ? 0 : maxScroll;
       }
     };
 
@@ -3197,7 +3201,6 @@
     maskHoldAllWasNear = isMaskNearBottom();
 
     let anchorId = null;
-    let anchorBottomOffset = 0;
     if (stream && !maskHoldAllWasNear) {
       const sRect = stream.getBoundingClientRect();
       for (const msg of chatHistory) {
@@ -3206,7 +3209,6 @@
         const r = el.getBoundingClientRect();
         if (r.bottom > sRect.top && r.top < sRect.bottom) {
           anchorId = msg.id;
-          anchorBottomOffset = r.bottom - sRect.top;
           break;
         }
       }
@@ -3221,19 +3223,26 @@
       if (!msg.revealed) {
         msg.revealed = true;
         if (!msg.isMe) markRemoteMessageSeen(msg);
-        updateChatMessageNode(msg);
         changed = true;
       }
     }
     if (!changed || !stream) return;
-    if (maskHoldAllWasNear) {
+    // Rebuild DOM in one atomic fragment pass and flush layout so iOS/Android never overscrolls into black space
+    renderChatStream(false);
+    void stream.offsetHeight;
+    const maxScroll = Math.max(0, stream.scrollHeight - stream.clientHeight);
+    if (maskHoldAllWasNear || maxScroll <= 2) {
       pinMaskToBottomReliable();
     } else if (anchorId !== null) {
       const newAnchor = chatNodeMap.get(anchorId);
-      if (newAnchor) {
-        const sRect = stream.getBoundingClientRect();
-        const r = newAnchor.getBoundingClientRect();
-        stream.scrollTop = Math.max(0, stream.scrollTop + (r.bottom - sRect.top - anchorBottomOffset));
+      if (newAnchor && typeof newAnchor.scrollIntoView === "function") {
+        try {
+          newAnchor.scrollIntoView({ block: "center", behavior: "auto" });
+        } catch (_) {
+          stream.scrollTop = Math.min(stream.scrollTop, maxScroll);
+        }
+      } else {
+        stream.scrollTop = Math.min(stream.scrollTop, maxScroll);
       }
     }
   }
@@ -3669,26 +3678,33 @@
         const pill = document.createElement("div");
         pill.className = "g-prompt-pill";
         if (msg.revealed) {
-          if (msg.realText) {
+          if (msg.recalled) {
             const txt = document.createElement("div");
-            txt.textContent = msg.realText;
+            txt.textContent = "Tin nhắn đã được thu hồi";
+            txt.style.opacity = "0.6";
             pill.appendChild(txt);
-          }
-          if (msg.imageUrl) {
-            const img = document.createElement("img");
-            img.className = "chat-img-thumb";
-            img.src = msg.imageUrl;
-            img.alt = "Ảnh đã gửi";
-            img.addEventListener("click", (e) => {
-              e.stopPropagation();
-              openImageLightbox(msg.imageUrl);
-            });
-            pill.appendChild(img);
-          } else if (msg.pendingImage) {
-            const pending = document.createElement("div");
-            pending.className = "chat-img-pending";
-            pending.textContent = "Đang tải lại ảnh...";
-            pill.appendChild(pending);
+          } else {
+            if (msg.realText) {
+              const txt = document.createElement("div");
+              txt.textContent = msg.realText;
+              pill.appendChild(txt);
+            }
+            if (msg.imageUrl) {
+              const img = document.createElement("img");
+              img.className = "chat-img-thumb";
+              img.src = msg.imageUrl;
+              img.alt = "Ảnh đã gửi";
+              img.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openImageLightbox(msg.imageUrl);
+              });
+              pill.appendChild(img);
+            } else if (msg.pendingImage) {
+              const pending = document.createElement("div");
+              pending.className = "chat-img-pending";
+              pending.textContent = "Đang tải lại ảnh...";
+              pill.appendChild(pending);
+            }
           }
         } else {
           pill.textContent = msg.fakeText;
@@ -3703,27 +3719,35 @@
         const block = document.createElement("div");
         block.className = "g-ai-block";
         if (msg.revealed) {
-          if (msg.realText) {
+          if (msg.recalled) {
             const p = document.createElement("p");
             p.className = "g-ai-p";
-            p.textContent = msg.realText;
+            p.textContent = "Tin nhắn đã được thu hồi";
+            p.style.opacity = "0.6";
             block.appendChild(p);
-          }
-          if (msg.imageUrl) {
-            const img = document.createElement("img");
-            img.className = "chat-img-thumb";
-            img.src = msg.imageUrl;
-            img.alt = "Ảnh nhận được";
-            img.addEventListener("click", (e) => {
-              e.stopPropagation();
-              openImageLightbox(msg.imageUrl);
-            });
-            block.appendChild(img);
-          } else if (msg.pendingImage) {
-            const pending = document.createElement("div");
-            pending.className = "chat-img-pending";
-            pending.textContent = "Đang tải lại ảnh...";
-            block.appendChild(pending);
+          } else {
+            if (msg.realText) {
+              const p = document.createElement("p");
+              p.className = "g-ai-p";
+              p.textContent = msg.realText;
+              block.appendChild(p);
+            }
+            if (msg.imageUrl) {
+              const img = document.createElement("img");
+              img.className = "chat-img-thumb";
+              img.src = msg.imageUrl;
+              img.alt = "Ảnh nhận được";
+              img.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openImageLightbox(msg.imageUrl);
+              });
+              block.appendChild(img);
+            } else if (msg.pendingImage) {
+              const pending = document.createElement("div");
+              pending.className = "chat-img-pending";
+              pending.textContent = "Đang tải lại ảnh...";
+              block.appendChild(pending);
+            }
           }
         } else {
           const tpl = msg.fakeText;
@@ -3917,9 +3941,11 @@
       }
       if (msg.revealed) {
         msg.revealed = false;
-        updateChatMessageNode(msg);
         changed = true;
       }
+    }
+    if (changed && chatMaskOn) {
+      renderChatStream(false);
     }
     if (chatMaskOn && (changed || forceBottom === true) && shouldPin && chatStreamEl) {
       pinMaskToBottomReliable();
@@ -5713,8 +5739,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v70 · TURN"
-          : "Sẵn sàng · v70 · STUN";
+          ? "Sẵn sàng · v71 · TURN"
+          : "Sẵn sàng · v71 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
