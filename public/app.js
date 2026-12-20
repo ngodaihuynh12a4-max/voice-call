@@ -1433,24 +1433,51 @@
     return Boolean(entry.pc);
   }
 
+  function requestPeerVoiceRebuild(entry) {
+    if (!entry || !inCall || !voiceConnected || entry.voiceEnabled === false) return;
+    const now = Date.now();
+    if (now - (entry.lastHardResetAt || 0) <= 3000) return;
+    if (!entry.polite) {
+      hardResetPeerVoice(entry);
+      sendOffer(entry, false);
+    } else {
+      entry.lastHardResetAt = now;
+      sendPeerSignal(entry, { resetReq: true });
+    }
+  }
+
   async function handleIncomingSignal(fromPeerId, payload, isRetry = false) {
     if (!inCall || !voiceConnected || !payload) return;
     const entry = ensurePeer(
       fromPeerId,
       "Người tham gia",
       false,
-      payload.description || payload.resetReq ? true : undefined
+      payload.description || payload.resetReq || payload.syncCheck ? true : undefined
     );
     if (!entry.pc || entry.pc.signalingState === "closed") return;
 
     const hasSid = typeof payload.sid === "string" && payload.sid.length > 0;
     const isOffer = Boolean(payload.description && payload.description.type === "offer");
+    const isAnswer = Boolean(payload.description && payload.description.type === "answer");
 
     // Remote (polite side) asks the impolite side to rebuild the stuck connection
     if (payload.resetReq) {
-      if (!entry.polite && Date.now() - (entry.lastHardResetAt || 0) > 4000) {
+      if (!entry.polite && Date.now() - (entry.lastHardResetAt || 0) > 3000) {
         hardResetPeerVoice(entry);
         sendOffer(entry, false);
+      }
+      return;
+    }
+
+    // Remote just returned from background/video: verify both sides still share the same live session
+    if (payload.syncCheck) {
+      const sidMismatch =
+        (hasSid && entry.remoteSid && payload.sid !== entry.remoteSid) ||
+        (payload.rsid && entry.localSid && payload.rsid !== entry.localSid);
+      const st = entry.pc.connectionState || entry.pc.iceConnectionState;
+      const notConnected = entry.connState !== "connected" || (st !== "connected" && st !== "completed");
+      if (sidMismatch || notConnected) {
+        requestPeerVoiceRebuild(entry);
       }
       return;
     }
@@ -1465,6 +1492,10 @@
           // rebuild ours too, otherwise DTLS fingerprint mismatch leaves one side stuck yellow forever
           hardResetPeerVoice(entry);
           if (!entry.pc) return;
+        } else if (isAnswer) {
+          // Remote answered from a NEW RTCPeerConnection -> trigger immediate clean rebuild instead of failing DTLS
+          requestPeerVoiceRebuild(entry);
+          return;
         } else if (payload.candidate) {
           if (!entry.pc.remoteDescription || !entry.pc.remoteDescription.type) {
             entry.pendingCandidates.push({ c: payload.candidate, sid: payload.sid });
@@ -1535,10 +1566,14 @@
       }
     } catch (err) {
       console.warn("handleIncomingSignal error:", err);
-      // A fresh offer that cannot be applied (e.g. remote rebuilt its connection) -> rebuild ours and retry once
-      if (!isRetry && isOffer && inCall && voiceConnected && peers.has(fromPeerId)) {
-        hardResetPeerVoice(entry);
-        handleIncomingSignal(fromPeerId, payload, true);
+      // A fresh offer/answer that cannot be applied (e.g. remote rebuilt its connection) -> recover immediately
+      if (!isRetry && inCall && voiceConnected && peers.has(fromPeerId)) {
+        if (isOffer) {
+          hardResetPeerVoice(entry);
+          handleIncomingSignal(fromPeerId, payload, true);
+        } else if (isAnswer) {
+          requestPeerVoiceRebuild(entry);
+        }
       }
     }
   }
@@ -5464,7 +5499,7 @@
   // Watchdog: if one peer stays not-connected (yellow) too long while the app is visible,
   // rebuild the connection. Only the impolite side rebuilds+offers; the polite side asks it to,
   // so both sides never reset at the same time and ping-pong.
-  const PEER_STUCK_MS = 14000;
+  const PEER_STUCK_MS = 7000;
   setInterval(() => {
     if (!inCall || !voiceConnected || !signaling || document.hidden) return;
     const now = Date.now();
@@ -5481,15 +5516,9 @@
       if (now - entry.stuckSince < PEER_STUCK_MS) continue;
       if (now - (entry.lastHardResetAt || 0) < PEER_STUCK_MS) continue;
       entry.stuckSince = now;
-      if (!entry.polite) {
-        hardResetPeerVoice(entry);
-        sendOffer(entry, false);
-      } else {
-        entry.lastHardResetAt = now;
-        sendPeerSignal(entry, { resetReq: true });
-      }
+      requestPeerVoiceRebuild(entry);
     }
-  }, 3000);
+  }, 2000);
 
   function syncUiTimers() {
     if (document.hidden) {
@@ -5510,8 +5539,16 @@
     pruneExpiredMessages24h();
     if (maskActive || !inCall) return;
     if (chatOpen && !chatMaskOn) markAllNormalVisibleSeen();
+    const awayMs = lastHiddenAt ? Date.now() - lastHiddenAt : 0;
     recoverConnections(true);
-    if (lastHiddenAt && Date.now() - lastHiddenAt > 5000) {
+    if (awayMs > 3000 && voiceConnected && signaling) {
+      for (const peer of peers.values()) {
+        if (peer.voiceEnabled !== false && peer.pc) {
+          sendPeerSignal(peer, { syncCheck: true });
+        }
+      }
+    }
+    if (awayMs > 5000) {
       const firstPeerId = peers.keys().next().value;
       if (firstPeerId) requestRoomChatSync(firstPeerId);
     }
@@ -5638,8 +5675,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v68 · TURN"
-          : "Sẵn sàng · v68 · STUN";
+          ? "Sẵn sàng · v69 · TURN"
+          : "Sẵn sàng · v69 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
