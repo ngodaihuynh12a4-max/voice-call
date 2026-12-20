@@ -1164,6 +1164,10 @@
       lastIceRestartAt: 0,
       connState: "voice-off",
       speaking: false,
+      localSid: "",
+      remoteSid: "",
+      lastHardResetAt: 0,
+      stuckSince: 0,
     };
 
     peers.set(peerId, entry);
@@ -1198,6 +1202,10 @@
     entry.audioEl = audioEl;
     entry.createdAt = Date.now();
     entry.connState = "connecting";
+    // Unique id for this RTCPeerConnection session so both sides can detect when the other rebuilt its connection
+    entry.localSid = generatePeerId();
+    entry.remoteSid = "";
+    entry.stuckSince = Date.now();
 
     // Always add sendrecv audio transceiver so remote audio works immediately
     // even if local mic is muted, and replaceTrack needs zero renegotiation.
@@ -1214,8 +1222,8 @@
     applyLowLatencySender(transceiver.sender);
 
     pc.onicecandidate = (ev) => {
-      if (ev.candidate && signaling) {
-        signaling.sendSignal(peerId, { candidate: ev.candidate.toJSON() });
+      if (ev.candidate && signaling && entry.pc === pc) {
+        sendPeerSignal(entry, { candidate: ev.candidate.toJSON() });
       }
     };
 
@@ -1392,13 +1400,14 @@
         type: rawOffer.type,
         sdp: optimizeVoiceSdp(rawOffer.sdp),
       };
-      if (pc.signalingState !== "stable") return;
+      if (pc.signalingState !== "stable" || entry.pc !== pc) return;
       try {
         await pc.setLocalDescription(offer);
       } catch (_) {
         await pc.setLocalDescription(rawOffer);
       }
-      signaling.sendSignal(entry.id, { description: pc.localDescription.toJSON() });
+      if (entry.pc !== pc) return;
+      sendPeerSignal(entry, { description: pc.localDescription.toJSON() });
     } catch (err) {
       console.warn("sendOffer error:", err);
     } finally {
@@ -1406,11 +1415,66 @@
     }
   }
 
-  async function handleIncomingSignal(fromPeerId, payload) {
+  function sendPeerSignal(entry, payload) {
+    if (!signaling || !entry) return;
+    signaling.sendSignal(
+      entry.id,
+      Object.assign({}, payload, { sid: entry.localSid || "", rsid: entry.remoteSid || "" })
+    );
+  }
+
+  // Tear down & rebuild the RTCPeerConnection for one peer (fresh DTLS/ICE session)
+  function hardResetPeerVoice(entry) {
+    if (!entry || !inCall || !voiceConnected || entry.voiceEnabled === false) return false;
+    entry.lastHardResetAt = Date.now();
+    closePeerVoice(entry);
+    attachPeerVoice(entry);
+    updateCallStatusUI();
+    return Boolean(entry.pc);
+  }
+
+  async function handleIncomingSignal(fromPeerId, payload, isRetry = false) {
     if (!inCall || !voiceConnected || !payload) return;
-    const entry = ensurePeer(fromPeerId, "Người tham gia", false, payload.description ? true : undefined);
+    const entry = ensurePeer(
+      fromPeerId,
+      "Người tham gia",
+      false,
+      payload.description || payload.resetReq ? true : undefined
+    );
     if (!entry.pc || entry.pc.signalingState === "closed") return;
-    const { pc } = entry;
+
+    const hasSid = typeof payload.sid === "string" && payload.sid.length > 0;
+    const isOffer = Boolean(payload.description && payload.description.type === "offer");
+
+    // Remote (polite side) asks the impolite side to rebuild the stuck connection
+    if (payload.resetReq) {
+      if (!entry.polite && Date.now() - (entry.lastHardResetAt || 0) > 4000) {
+        hardResetPeerVoice(entry);
+        sendOffer(entry, false);
+      }
+      return;
+    }
+
+    if (hasSid) {
+      // Answer/candidate addressed to one of our OLD connections -> stale, drop it
+      if (!isOffer && payload.rsid && entry.localSid && payload.rsid !== entry.localSid) return;
+
+      if (entry.remoteSid && payload.sid !== entry.remoteSid) {
+        if (isOffer) {
+          // Remote rebuilt its RTCPeerConnection (reload / background / watchdog):
+          // rebuild ours too, otherwise DTLS fingerprint mismatch leaves one side stuck yellow forever
+          hardResetPeerVoice(entry);
+          if (!entry.pc) return;
+        } else if (payload.candidate) {
+          if (!entry.pc.remoteDescription || !entry.pc.remoteDescription.type) {
+            entry.pendingCandidates.push({ c: payload.candidate, sid: payload.sid });
+          }
+          return;
+        }
+      }
+    }
+
+    const pc = entry.pc;
 
     try {
       if (payload.description) {
@@ -1427,17 +1491,23 @@
           await pc.setLocalDescription({ type: "rollback" });
         }
 
+        if (hasSid) entry.remoteSid = payload.sid;
         entry.isSettingRemoteAnswerPending = desc.type === "answer";
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(desc));
         } finally {
           entry.isSettingRemoteAnswerPending = false;
         }
+        if (entry.pc !== pc) return;
         updateCallStatusUI();
 
-        // Flush queued ICE candidates
-        while (entry.pendingCandidates.length > 0) {
-          const cand = entry.pendingCandidates.shift();
+        // Flush queued ICE candidates (skip ones belonging to another remote session)
+        const queued = entry.pendingCandidates;
+        entry.pendingCandidates = [];
+        for (const item of queued) {
+          const cand = item && item.c ? item.c : item;
+          const candSid = item && item.c ? item.sid : "";
+          if (candSid && entry.remoteSid && candSid !== entry.remoteSid) continue;
           await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
         }
 
@@ -1452,18 +1522,24 @@
           } catch (_) {
             await pc.setLocalDescription(rawAnswer);
           }
-          signaling.sendSignal(fromPeerId, { description: pc.localDescription.toJSON() });
+          if (entry.pc !== pc) return;
+          sendPeerSignal(entry, { description: pc.localDescription.toJSON() });
         }
       } else if (payload.candidate) {
         if (entry.ignoreOffer) return;
         if (pc.remoteDescription && pc.remoteDescription.type) {
           await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
         } else {
-          entry.pendingCandidates.push(payload.candidate);
+          entry.pendingCandidates.push({ c: payload.candidate, sid: hasSid ? payload.sid : "" });
         }
       }
     } catch (err) {
       console.warn("handleIncomingSignal error:", err);
+      // A fresh offer that cannot be applied (e.g. remote rebuilt its connection) -> rebuild ours and retry once
+      if (!isRetry && isOffer && inCall && voiceConnected && peers.has(fromPeerId)) {
+        hardResetPeerVoice(entry);
+        handleIncomingSignal(fromPeerId, payload, true);
+      }
     }
   }
 
@@ -5385,6 +5461,36 @@
 
   let lastHiddenAt = 0;
 
+  // Watchdog: if one peer stays not-connected (yellow) too long while the app is visible,
+  // rebuild the connection. Only the impolite side rebuilds+offers; the polite side asks it to,
+  // so both sides never reset at the same time and ping-pong.
+  const PEER_STUCK_MS = 14000;
+  setInterval(() => {
+    if (!inCall || !voiceConnected || !signaling || document.hidden) return;
+    const now = Date.now();
+    for (const entry of peers.values()) {
+      if (entry.voiceEnabled === false || !entry.pc) continue;
+      if (entry.connState === "connected") {
+        entry.stuckSince = 0;
+        continue;
+      }
+      if (!entry.stuckSince) {
+        entry.stuckSince = now;
+        continue;
+      }
+      if (now - entry.stuckSince < PEER_STUCK_MS) continue;
+      if (now - (entry.lastHardResetAt || 0) < PEER_STUCK_MS) continue;
+      entry.stuckSince = now;
+      if (!entry.polite) {
+        hardResetPeerVoice(entry);
+        sendOffer(entry, false);
+      } else {
+        entry.lastHardResetAt = now;
+        sendPeerSignal(entry, { resetReq: true });
+      }
+    }
+  }, 3000);
+
   function syncUiTimers() {
     if (document.hidden) {
       lastHiddenAt = Date.now();
@@ -5532,8 +5638,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v67 · TURN"
-          : "Sẵn sàng · v67 · STUN";
+          ? "Sẵn sàng · v68 · TURN"
+          : "Sẵn sàng · v68 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
