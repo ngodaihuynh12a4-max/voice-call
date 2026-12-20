@@ -812,6 +812,7 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   flex-shrink: 0;
   gap: 8px;
   width: 100%;
+  transform: translateZ(0);
 }
 
 .chat-list:has(.chat-empty-state),
@@ -1220,23 +1221,68 @@ body.theme-pink .sheet-session-btn.is-disconnected {
 @keyframes iosMsgPop {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    transform: translate3d(0, 10px, 0) scale(0.95);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes reactPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
 .c-msg-wrap {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
+  contain: layout style;
+}
+
+.c-swipe-reply-icon {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 50%;
+  background: rgba(44, 44, 46, 0.92);
+  color: #f5f5f7;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.c-msg-wrap.is-me-wrap .c-swipe-reply-icon {
+  left: auto;
+  right: 6px;
+}
+
+.c-swipe-reply-icon.is-ready {
+  background: #ff2d78;
+  color: #ffffff;
 }
 
 .c-msg-wrap.is-entering,
 .g-turn.is-entering {
-  animation: iosMsgPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: iosMsgPop 0.24s cubic-bezier(0.18, 0.89, 0.32, 1.12) both;
 }
 
 .chat-screen.is-ai-mask .chat-stream {
@@ -1297,7 +1343,18 @@ body.theme-pink .sheet-session-btn.is-disconnected {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  transition: transform 0.14s ease, filter 0.25s ease, background 0.2s ease, border-color 0.2s ease;
+  touch-action: pan-y;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.c-msg.is-pressing {
+  transform: scale(0.968);
+  transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.c-msg.is-swiping {
+  transition: none !important;
+  will-change: transform;
 }
 
 body.theme-pink .c-msg:not(.is-me):not(.is-recalled) {
@@ -1396,7 +1453,7 @@ body.theme-pink .c-msg:not(.is-me):not(.is-recalled) .c-reply-quote-name {
   gap: 3px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   z-index: 2;
-  animation: iosMsgPop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: reactPop 0.26s cubic-bezier(0.18, 0.89, 0.32, 1.15) both;
 }
 
 .c-msg-wrap.is-me-wrap .c-react-pill {
@@ -1428,6 +1485,14 @@ body.theme-pink .c-msg:not(.is-me):not(.is-recalled) .c-reply-quote-name {
 
 body.theme-pink .reply-bar-accent {
   background: #ff2d78;
+}
+
+.reply-bar.is-editing .reply-bar-accent {
+  background: #ff9f0a;
+}
+
+.reply-bar.is-editing .reply-bar-title {
+  color: #ffb340;
 }
 
 .reply-bar-body {
@@ -1472,9 +1537,9 @@ body.theme-pink .reply-bar-title {
 .msg-action-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.58);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: grid;
   place-items: center;
   padding: 24px;

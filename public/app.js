@@ -91,6 +91,7 @@
   const msgActionModal = $("msg-action-modal");
   const msgReactBar = $("msg-react-bar");
   const msgActReply = $("msg-act-reply");
+  const msgActEdit = $("msg-act-edit");
   const msgActCopy = $("msg-act-copy");
   const msgActRecall = $("msg-act-recall");
   const chatComposer = $("chat-composer");
@@ -1976,6 +1977,18 @@
               handlers.onChatRecall(payload.msgId, payload.deviceId || "");
             }
           })
+          .on("broadcast", { event: "chat_edit" }, ({ payload }) => {
+            if (closedByUser || gen !== channelGen) return;
+            if (!payload || !payload.from || payload.from === localPeerId || !payload.msgId || !payload.text) return;
+            if (typeof handlers.onChatEdit === "function") {
+              handlers.onChatEdit(
+                payload.msgId,
+                payload.deviceId || "",
+                String(payload.text),
+                Number(payload.editedAt) || Date.now()
+              );
+            }
+          })
           .on("broadcast", { event: "chat_img" }, ({ payload }) => {
             if (closedByUser || gen !== channelGen) return;
             if (!payload || !payload.from || payload.from === localPeerId) return;
@@ -2185,6 +2198,21 @@
             from: localPeerId,
             deviceId: localDeviceId,
             msgId,
+          },
+        });
+        return true;
+      },
+      sendChatEdit(msgId, text, editedAt) {
+        if (!channel || !isSubscribed || !msgId || !text) return false;
+        channel.send({
+          type: "broadcast",
+          event: "chat_edit",
+          payload: {
+            from: localPeerId,
+            deviceId: localDeviceId,
+            msgId,
+            text,
+            editedAt: Number(editedAt) || Date.now(),
           },
         });
         return true;
@@ -2476,6 +2504,9 @@
       },
       onChatRecall(msgId, actorDeviceId) {
         handleRemoteRecall(msgId, actorDeviceId);
+      },
+      onChatEdit(msgId, actorDeviceId, text, editedAt) {
+        handleRemoteEdit(msgId, actorDeviceId, text, editedAt);
       },
       onChatImageChunk(payload) {
         handleIncomingChatImageChunk(payload);
@@ -2941,6 +2972,8 @@
       replyTo: msg.replyTo || null,
       reactions: msg.reactions && typeof msg.reactions === "object" ? { ...msg.reactions } : {},
       recalled: Boolean(msg.recalled),
+      edited: Boolean(msg.edited),
+      editedAt: Number(msg.editedAt) || 0,
       seen: Boolean(msg.seen),
       sentSeen: Boolean(msg.sentSeen),
     };
@@ -3013,6 +3046,8 @@
           replyTo: rec.replyTo || null,
           reactions: rec.reactions || {},
           recalled: Boolean(rec.recalled),
+          edited: Boolean(rec.edited),
+          editedAt: Number(rec.editedAt) || 0,
           seen: Boolean(rec.seen),
           sentSeen: Boolean(rec.sentSeen || !isMe),
           skipRender: true,
@@ -3468,9 +3503,44 @@
   // Messenger / iMessage interactions: Reply, Reactions, Copy, 2-way Recall (Normal Mode ONLY)
   let replyTarget = null; // { remoteId, senderName, preview }
   let actionModalMsg = null;
+  let editTarget = null;
+
+  function clearEditTarget(clearInputText = false) {
+    const wasEditing = Boolean(editTarget);
+    editTarget = null;
+    if (replyBarEl) {
+      replyBarEl.classList.remove("is-editing");
+      if (!replyTarget) replyBarEl.classList.add("hidden");
+    }
+    if (wasEditing && clearInputText && chatInput) {
+      chatInput.value = "";
+      syncComposerIcons();
+    }
+  }
+
+  function setEditTarget(msg) {
+    if (!msg || !msg.isMe || msg.recalled || !msg.realText) return;
+    replyTarget = null;
+    editTarget = msg;
+    if (replyBarEl) {
+      replyBarEl.classList.add("is-editing");
+      replyBarEl.classList.remove("hidden");
+    }
+    if (replyBarTitle) replyBarTitle.textContent = "Đang chỉnh sửa tin nhắn";
+    if (replyBarPreview) replyBarPreview.textContent = msg.realText.slice(0, 80);
+    if (chatInput && !chatMaskOn) {
+      chatInput.value = msg.realText;
+      syncComposerIcons();
+      try {
+        chatInput.focus();
+        chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+      } catch (_) {}
+    }
+  }
 
   function setReplyTarget(msg) {
     if (!msg || msg.recalled) return;
+    clearEditTarget(false);
     const preview = msg.realText
       ? msg.realText.slice(0, 80)
       : msg.imageUrl || msg.pendingImage
@@ -3483,7 +3553,10 @@
     };
     if (replyBarTitle) replyBarTitle.textContent = `Đang trả lời ${replyTarget.senderName}`;
     if (replyBarPreview) replyBarPreview.textContent = replyTarget.preview || "Tin nhắn";
-    if (replyBarEl) replyBarEl.classList.remove("hidden");
+    if (replyBarEl) {
+      replyBarEl.classList.remove("is-editing");
+      replyBarEl.classList.remove("hidden");
+    }
     if (chatInput && !chatMaskOn) {
       try { chatInput.focus(); } catch (_) {}
     }
@@ -3491,10 +3564,18 @@
 
   function clearReplyTarget() {
     replyTarget = null;
-    if (replyBarEl) replyBarEl.classList.add("hidden");
+    if (replyBarEl && !editTarget) replyBarEl.classList.add("hidden");
   }
 
-  if (replyBarClose) replyBarClose.addEventListener("click", clearReplyTarget);
+  if (replyBarClose) {
+    replyBarClose.addEventListener("click", () => {
+      if (editTarget) {
+        clearEditTarget(true);
+      } else {
+        clearReplyTarget();
+      }
+    });
+  }
 
   function closeMsgActionModal() {
     actionModalMsg = null;
@@ -3510,6 +3591,7 @@
         btn.classList.toggle("is-picked", btn.dataset.emoji === myCurrentEmoji);
       }
     }
+    if (msgActEdit) msgActEdit.classList.toggle("hidden", !(msg.isMe && Boolean(msg.realText)));
     if (msgActCopy) msgActCopy.classList.toggle("hidden", !msg.realText);
     if (msgActRecall) msgActRecall.classList.toggle("hidden", !msg.isMe);
     msgActionModal.classList.remove("hidden");
@@ -3555,11 +3637,51 @@
     msg.pendingImage = false;
     msg.reactions = {};
     if (replyTarget && replyTarget.remoteId === msg.remoteId) clearReplyTarget();
+    if (editTarget && editTarget.remoteId === msg.remoteId) clearEditTarget(true);
     updateChatMessageNode(msg);
     persistChatMessage(msg);
     if (signaling && typeof signaling.sendChatRecall === "function") {
       signaling.sendChatRecall(msg.remoteId);
     }
+  }
+
+  function editLocalMessage(msg, newText) {
+    if (!msg || !msg.isMe || msg.recalled) return;
+    const clean = String(newText || "").trim().slice(0, 500);
+    if (!clean) {
+      showToast("Nội dung không được để trống");
+      return;
+    }
+    if (clean === msg.realText) {
+      clearEditTarget(true);
+      return;
+    }
+    const editedAt = Date.now();
+    msg.realText = clean;
+    msg.edited = true;
+    msg.editedAt = editedAt;
+    updateChatMessageNode(msg);
+    persistChatMessage(msg);
+    if (signaling && typeof signaling.sendChatEdit === "function") {
+      signaling.sendChatEdit(msg.remoteId, clean, editedAt);
+    }
+    clearEditTarget(true);
+    showToast("Đã chỉnh sửa");
+  }
+
+  function handleRemoteEdit(msgId, actorDeviceId, newText, editedAt) {
+    const msg = chatHistory.find((m) => m.remoteId === msgId);
+    if (!msg || msg.recalled) return;
+    if (msg.senderDeviceId && actorDeviceId && msg.senderDeviceId !== actorDeviceId) return;
+    const clean = String(newText || "").trim().slice(0, 500);
+    if (!clean) return;
+    const ts = Number(editedAt) || Date.now();
+    if (msg.editedAt && ts < msg.editedAt) return;
+    msg.realText = clean;
+    msg.edited = true;
+    msg.editedAt = ts;
+    updateChatMessageNode(msg);
+    persistChatMessage(msg);
   }
 
   function handleRemoteRecall(msgId, actorDeviceId) {
@@ -3572,6 +3694,7 @@
     msg.pendingImage = false;
     msg.reactions = {};
     if (replyTarget && replyTarget.remoteId === msg.remoteId) clearReplyTarget();
+    if (editTarget && editTarget.remoteId === msg.remoteId) clearEditTarget(true);
     updateChatMessageNode(msg);
     persistChatMessage(msg);
   }
@@ -3589,12 +3712,18 @@
     setTimeout(() => el.classList.remove("is-highlight"), 900);
   }
 
-  function attachNormalBubbleGestures(bubble, msg) {
+  function attachNormalBubbleGestures(bubble, msg, swipeIcon) {
     if (msg.recalled) return;
+    const SWIPE_THRESHOLD = 52;
+    const SWIPE_MAX = 74;
     let pressTimer = null;
+    let pointerId = null;
     let startX = 0;
     let startY = 0;
     let longPressed = false;
+    let swipeAxis = ""; // "" | "h" | "v"
+    let swipeOffset = 0;
+    let swipeReady = false;
     let lastTapAt = 0;
 
     const cancelPress = () => {
@@ -3602,31 +3731,105 @@
         clearTimeout(pressTimer);
         pressTimer = null;
       }
+      bubble.classList.remove("is-pressing");
+    };
+
+    const resetSwipeVisual = () => {
+      bubble.classList.remove("is-swiping");
+      bubble.style.transform = "";
+      if (swipeIcon) {
+        swipeIcon.style.opacity = "0";
+        swipeIcon.style.transform = "scale(0.6)";
+        swipeIcon.classList.remove("is-ready");
+      }
     };
 
     bubble.addEventListener("pointerdown", (e) => {
       if (e.button === 2) return;
       if (e.target && e.target.closest("a, img, .c-reply-quote")) return;
       longPressed = false;
+      pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
+      swipeAxis = "";
+      swipeOffset = 0;
+      swipeReady = false;
       cancelPress();
+      bubble.classList.add("is-pressing");
       pressTimer = setTimeout(() => {
         pressTimer = null;
         longPressed = true;
+        bubble.classList.remove("is-pressing");
         openMsgActionModal(msg);
       }, 380);
     });
 
     bubble.addEventListener("pointermove", (e) => {
-      if (!pressTimer) return;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 10) {
         cancelPress();
+      }
+      if (longPressed) return;
+
+      if (!swipeAxis) {
+        if (Math.abs(dy) > 9 && Math.abs(dy) >= Math.abs(dx)) {
+          swipeAxis = "v";
+          return;
+        }
+        const validDir = msg.isMe ? dx < -10 : dx > 10;
+        if (validDir && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          swipeAxis = "h";
+          bubble.classList.add("is-swiping");
+          try { bubble.setPointerCapture(e.pointerId); } catch (_) {}
+        } else {
+          return;
+        }
+      }
+      if (swipeAxis !== "h") return;
+
+      const raw = msg.isMe ? Math.max(0, -dx) : Math.max(0, dx);
+      // Rubber-band damping past threshold for native Messenger feel
+      const damped =
+        raw <= SWIPE_THRESHOLD
+          ? raw
+          : SWIPE_THRESHOLD + Math.min(SWIPE_MAX - SWIPE_THRESHOLD, (raw - SWIPE_THRESHOLD) * 0.35);
+      swipeOffset = msg.isMe ? -damped : damped;
+      bubble.style.transform = `translate3d(${swipeOffset.toFixed(1)}px, 0, 0)`;
+
+      const progress = Math.min(1, damped / SWIPE_THRESHOLD);
+      const nowReady = damped >= SWIPE_THRESHOLD;
+      if (nowReady && !swipeReady && isAndroid && typeof navigator.vibrate === "function") {
+        try { navigator.vibrate(14); } catch (_) {}
+      }
+      swipeReady = nowReady;
+      if (swipeIcon) {
+        swipeIcon.style.opacity = String(progress.toFixed(2));
+        swipeIcon.style.transform = `scale(${(0.6 + progress * (nowReady ? 0.56 : 0.4)).toFixed(2)})`;
+        swipeIcon.classList.toggle("is-ready", nowReady);
       }
     });
 
-    bubble.addEventListener("pointerup", (e) => {
+    const finishGesture = (e, cancelled) => {
       cancelPress();
+      const wasSwiping = swipeAxis === "h";
+      const triggeredReply = !cancelled && wasSwiping && swipeReady;
+      if (pointerId !== null) {
+        try { bubble.releasePointerCapture(pointerId); } catch (_) {}
+      }
+      pointerId = null;
+      swipeAxis = "";
+      swipeOffset = 0;
+      swipeReady = false;
+      if (wasSwiping) {
+        resetSwipeVisual();
+        if (triggeredReply) {
+          setReplyTarget(msg);
+        }
+        return;
+      }
+      if (cancelled) return;
       if (e.target && e.target.closest("a, img, .c-reply-quote")) return;
       if (longPressed) return;
       const now = Date.now();
@@ -3636,9 +3839,10 @@
       } else {
         lastTapAt = now;
       }
-    });
+    };
 
-    bubble.addEventListener("pointercancel", cancelPress);
+    bubble.addEventListener("pointerup", (e) => finishGesture(e, false));
+    bubble.addEventListener("pointercancel", (e) => finishGesture(e, true));
     bubble.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       cancelPress();
@@ -3666,6 +3870,13 @@
       const target = actionModalMsg;
       closeMsgActionModal();
       if (target) setReplyTarget(target);
+    });
+  }
+  if (msgActEdit) {
+    msgActEdit.addEventListener("click", () => {
+      const target = actionModalMsg;
+      closeMsgActionModal();
+      if (target) setEditTarget(target);
     });
   }
   if (msgActCopy) {
@@ -3818,11 +4029,20 @@
 
     const wrap = document.createElement("div");
     wrap.className = `c-msg-wrap${msg.isMe ? " is-me-wrap" : ""}${animate ? " is-entering" : ""}`;
+    let swipeIcon = null;
+    if (!msg.recalled) {
+      swipeIcon = document.createElement("div");
+      swipeIcon.className = "c-swipe-reply-icon";
+      swipeIcon.setAttribute("aria-hidden", "true");
+      swipeIcon.innerHTML =
+        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>';
+      wrap.appendChild(swipeIcon);
+    }
     const bubble = document.createElement("div");
     bubble.className = `c-msg${msg.isMe ? " is-me" : ""}${msg.recalled ? " is-recalled" : ""}`;
     const meta = document.createElement("div");
     meta.className = "c-msg-meta";
-    meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}`;
+    meta.textContent = `${msg.isMe ? "Bạn" : msg.senderName} · ${msg.timeStr}${msg.edited && !msg.recalled ? " · Đã chỉnh sửa" : ""}`;
     bubble.appendChild(meta);
 
     if (msg.recalled) {
@@ -3854,6 +4074,7 @@
       if (msg.imageUrl) {
         const img = document.createElement("img");
         img.className = "chat-img-thumb";
+        img.decoding = "async";
         img.src = msg.imageUrl;
         img.alt = "Ảnh";
         img.addEventListener("click", (e) => {
@@ -3867,7 +4088,7 @@
         pending.textContent = "Đang tải lại ảnh...";
         bubble.appendChild(pending);
       }
-      attachNormalBubbleGestures(bubble, msg);
+      attachNormalBubbleGestures(bubble, msg, swipeIcon);
     }
 
     wrap.appendChild(bubble);
@@ -4108,6 +4329,8 @@
       replyTo: opts.replyTo || null,
       reactions: opts.reactions && typeof opts.reactions === "object" ? { ...opts.reactions } : {},
       recalled: Boolean(opts.recalled),
+      edited: Boolean(opts.edited),
+      editedAt: Number(opts.editedAt) || 0,
       fakeText: pickFakeText(isMe),
       timeStr: opts.timeStr || `${hh}:${mm}`,
       createdAt,
@@ -4265,13 +4488,16 @@
     const missing = recentPool.filter(
       (m) => !knownSet.has(m.remoteId) && !(minTs > 0 && (Number(m.createdAt) || 0) < minTs)
     );
-    // Also include recall/reaction state updates for messages the peer already holds in 24h storage
+    // Also include recall/edit/reaction state updates for messages the peer already holds in 24h storage
     const metaUpdates = recentPool
-      .filter((m) => knownSet.has(m.remoteId) && (m.recalled || (m.reactions && Object.keys(m.reactions).length > 0)))
+      .filter((m) => knownSet.has(m.remoteId) && (m.recalled || m.edited || (m.reactions && Object.keys(m.reactions).length > 0)))
       .map((m) => ({
         remoteId: m.remoteId,
         updateOnly: true,
         recalled: Boolean(m.recalled),
+        edited: Boolean(m.edited),
+        editedAt: Number(m.editedAt) || 0,
+        realText: m.recalled ? "" : (m.realText || ""),
         reactions: m.reactions && typeof m.reactions === "object" ? m.reactions : {},
       }));
     if (missing.length === 0 && metaUpdates.length === 0) return;
@@ -4294,6 +4520,8 @@
         replyTo: m.replyTo || null,
         reactions: m.reactions && typeof m.reactions === "object" ? m.reactions : {},
         recalled: Boolean(m.recalled),
+        edited: Boolean(m.edited),
+        editedAt: Number(m.editedAt) || 0,
         seen: Boolean(m.seen),
       })),
       ...metaUpdates,
@@ -4328,9 +4556,19 @@
           existing.pendingImage = false;
           existing.reactions = {};
           changed = true;
-        } else if (!existing.recalled && item.reactions && typeof item.reactions === "object") {
-          existing.reactions = { ...(existing.reactions || {}), ...item.reactions };
-          changed = true;
+        } else if (!existing.recalled) {
+          if (item.edited && item.realText && (!existing.editedAt || (Number(item.editedAt) || 0) >= existing.editedAt)) {
+            if (existing.realText !== item.realText || !existing.edited) {
+              existing.realText = String(item.realText).slice(0, 500);
+              existing.edited = true;
+              existing.editedAt = Number(item.editedAt) || Date.now();
+              changed = true;
+            }
+          }
+          if (item.reactions && typeof item.reactions === "object") {
+            existing.reactions = { ...(existing.reactions || {}), ...item.reactions };
+            changed = true;
+          }
         }
         if (changed) {
           updateChatMessageNode(existing);
@@ -4358,6 +4596,8 @@
           replyTo: item.replyTo || null,
           reactions: item.reactions && typeof item.reactions === "object" ? item.reactions : {},
           recalled: Boolean(item.recalled),
+          edited: Boolean(item.edited),
+          editedAt: Number(item.editedAt) || 0,
           seen: Boolean(item.seen),
           sentSeen: !isMe,
           skipRender: true,
@@ -4834,6 +5074,7 @@
       clearTempUnmaskTimer();
       closeMsgActionModal();
       clearReplyTarget();
+      clearEditTarget(true);
     }
     clearAllChatTimers();
     if (chatView) chatView.classList.toggle("is-ai-mask", chatMaskOn);
@@ -4949,6 +5190,7 @@
     toggleMaskSettingsSheet(false);
     closeMsgActionModal();
     clearReplyTarget();
+    clearEditTarget(true);
     closeImageLightbox();
     closeCamPopup();
     clearTempUnmaskTimer();
@@ -5025,6 +5267,10 @@
       e.preventDefault();
       if (!inCall || !chatInput) return;
       let text = chatInput.value.trim().slice(0, 500);
+      if (editTarget && !chatMaskOn) {
+        editLocalMessage(editTarget, text);
+        return;
+      }
       if (!text) {
         if (chatMaskOn) return;
         const now = Date.now();
@@ -5760,8 +6006,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v72 · TURN"
-          : "Sẵn sàng · v72 · STUN";
+          ? "Sẵn sàng · v73 · TURN"
+          : "Sẵn sàng · v73 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
