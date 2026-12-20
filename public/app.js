@@ -68,6 +68,7 @@
   const geminiMenuBtn = $("gemini-menu-btn");
   const geminiPanicBtn = $("gemini-panic-btn");
   const geminiNudgeBtn = $("gemini-nudge-btn");
+  const geminiModelText = $("gemini-model-text");
   const geminiBackBtn = $("gemini-back-btn");
   const geminiMoreBtn = $("gemini-more-btn");
   const chatPhotoBtn = $("chat-photo-btn");
@@ -999,6 +1000,16 @@
     }
   }
 
+  function setGeminiModelStatus(level) {
+    const label = level === "ok" ? "Carbon" : level === "warn" ? "Neon" : "Helium";
+    if (geminiModelText && geminiModelText.textContent !== label) {
+      geminiModelText.textContent = label;
+    }
+    if (geminiNudgeBtn && geminiNudgeBtn.title !== label) {
+      geminiNudgeBtn.title = label;
+    }
+  }
+
   // Unified luxury dark iOS header status (zero phone/call wording)
   function updateCallStatusUI() {
     if (leaveBtn) {
@@ -1009,6 +1020,7 @@
       if (callStatusDot) callStatusDot.className = "ws-dot";
       if (wsPeerTitle) wsPeerTitle.textContent = "Workspace";
       if (callStatusText) callStatusText.textContent = "Đã ngắt kết nối";
+      setGeminiModelStatus("idle");
       return;
     }
 
@@ -1021,6 +1033,7 @@
           ? "Đang chờ kết nối..."
           : "Chỉ nhắn tin · Đang chờ...";
       }
+      setGeminiModelStatus("idle");
       return;
     }
 
@@ -1047,6 +1060,7 @@
     if (!voiceConnected || (count === 1 && peerList[0].voiceEnabled === false)) {
       if (callStatusDot) callStatusDot.className = "ws-dot ok";
       if (callStatusText) callStatusText.textContent = "Đang hoạt động · Chỉ nhắn tin";
+      setGeminiModelStatus("ok");
     } else if (connectedCount > 0) {
       if (callStatusDot) callStatusDot.className = "ws-dot ok";
       const single = count === 1 ? peerList[0] : null;
@@ -1054,18 +1068,23 @@
         callStatusText.textContent =
           single && single.muted ? "Đang hoạt động · Đang tắt mic" : "Đang hoạt động";
       }
+      setGeminiModelStatus("ok");
     } else if (anyVoiceOff && !anyWaitingSdp && !anyNatBlocked) {
       if (callStatusDot) callStatusDot.className = "ws-dot ok";
       if (callStatusText) callStatusText.textContent = "Đang hoạt động · Chỉ nhắn tin";
+      setGeminiModelStatus("ok");
     } else if (anyNatBlocked) {
       if (callStatusDot) callStatusDot.className = "ws-dot warn";
       if (callStatusText) callStatusText.textContent = "Mạng hạn chế (cần TURN)";
+      setGeminiModelStatus("warn");
     } else if (anyWaitingSdp) {
       if (callStatusDot) callStatusDot.className = "ws-dot warn";
       if (callStatusText) callStatusText.textContent = "Đang đồng bộ...";
+      setGeminiModelStatus("warn");
     } else {
       if (callStatusDot) callStatusDot.className = "ws-dot warn";
       if (callStatusText) callStatusText.textContent = "Đang kết nối...";
+      setGeminiModelStatus("warn");
     }
   }
 
@@ -2353,6 +2372,7 @@
       if (chatView) chatView.classList.remove("hidden");
       if (callStatusDot) callStatusDot.className = "ws-dot warn";
       if (callStatusText) callStatusText.textContent = "Đang kết nối...";
+      setGeminiModelStatus("warn");
       applySpeakerSettingsAllPeers();
       syncMicControlsUI();
       setChatMask(chatMaskOn);
@@ -2484,6 +2504,7 @@
         if (!inCall) return;
         if (callStatusDot) callStatusDot.className = "ws-dot warn";
         if (callStatusText) callStatusText.textContent = "Đang kết nối lại...";
+        setGeminiModelStatus("warn");
       },
       onReconnected() {
         if (!inCall) return;
@@ -5739,8 +5760,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v71 · TURN"
-          : "Sẵn sàng · v71 · STUN";
+          ? "Sẵn sàng · v72 · TURN"
+          : "Sẵn sàng · v72 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
