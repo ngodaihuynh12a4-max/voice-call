@@ -2153,6 +2153,10 @@ body.theme-pink .chat-composer-send.is-heart {
   border-top: 0.5px solid var(--hairline);
 }
 
+.ios-alert-actions.is-triple {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .ios-alert-btn {
   height: 44px;
   font-size: 1rem;
@@ -2163,6 +2167,16 @@ body.theme-pink .chat-composer-send.is-heart {
   border-left: 0.5px solid var(--hairline);
   font-weight: 600;
   color: var(--green);
+}
+
+.ios-alert-btn.is-target {
+  font-weight: 600;
+  color: var(--green);
+}
+
+.ios-alert-btn.is-cancel {
+  font-weight: 400;
+  color: var(--text-2);
 }
 
 .ios-alert-btn:active {

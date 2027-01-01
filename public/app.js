@@ -30,13 +30,11 @@
   const callStatusText = $("call-status-text");
   const unlockAudioBtn = $("unlock-audio-btn");
   const resumeMicBtn = $("resume-mic-btn");
-  const museNotifyHuynhBtn = $("muse-notify-huynh-btn");
-  const museNotifyNhuBtn = $("muse-notify-nhu-btn");
+  const museNotifyBtn = $("muse-notify-btn");
   const museConfirmModal = $("muse-confirm-modal");
-  const museModalTitle = $("muse-modal-title");
-  const museModalDesc = $("muse-modal-desc");
+  const confirmMuseHuynhBtn = $("confirm-muse-huynh-btn");
+  const confirmMuseNhuBtn = $("confirm-muse-nhu-btn");
   const cancelMuseBtn = $("cancel-muse-btn");
-  const confirmMuseBtn = $("confirm-muse-btn");
   const scrollBottomBtn = $("scroll-bottom-btn");
   const muteBtn = $("mute-btn");
   const muteIcon = $("mute-icon");
@@ -2615,21 +2613,15 @@
     });
   }
 
-  const MUSE_TARGETS = {
-    huynh: { btn: museNotifyHuynhBtn, label: "Báo Huynh", name: "Huynh", sending: false },
-    nhu: { btn: museNotifyNhuBtn, label: "Báo Như", name: "Như", sending: false },
-  };
-  let pendingMuseTarget = null;
+  const MUSE_COOLDOWN_STORAGE_KEY = "voicelite_muse_cooldown_until";
+  const MUSE_BTN_DEFAULT_LABEL = "Báo phòng đang chờ";
+  const MUSE_TARGET_NAMES = { huynh: "Huynh", nhu: "Như" };
   let museCooldownTimer = null;
+  let museSending = false;
 
-  function getMuseCooldownKey(target) {
-    const cleanRoom = (roomId || DEFAULT_ROOM_ID).trim().toLowerCase() || "main";
-    return `voicelite_muse_cooldown_${cleanRoom}_${target}`;
-  }
-
-  function getMuseCooldownRemainSec(target) {
+  function getMuseCooldownRemainSec() {
     try {
-      const until = Number(localStorage.getItem(getMuseCooldownKey(target)) || "0");
+      const until = Number(localStorage.getItem(MUSE_COOLDOWN_STORAGE_KEY) || "0");
       if (!Number.isFinite(until) || until <= Date.now()) return 0;
       return Math.ceil((until - Date.now()) / 1000);
     } catch (_) {
@@ -2637,56 +2629,55 @@
     }
   }
 
-  function syncMuseNotifyBtnsUI() {
-    let anyActive = false;
-    for (const [key, cfg] of Object.entries(MUSE_TARGETS)) {
-      const btn = cfg.btn;
-      if (!btn) continue;
-      if (cfg.sending) {
-        btn.disabled = true;
-        btn.textContent = "Đang báo...";
-        continue;
-      }
-      const remain = getMuseCooldownRemainSec(key);
-      if (remain > 0) {
-        anyActive = true;
-        btn.disabled = true;
-        btn.textContent = `${cfg.label} (${remain}s)`;
-      } else {
-        btn.disabled = false;
-        btn.textContent = cfg.label;
-        try {
-          localStorage.removeItem(getMuseCooldownKey(key));
-        } catch (_) {}
-      }
+  function syncMuseNotifyBtnUI() {
+    if (!museNotifyBtn) return;
+    if (museSending) {
+      museNotifyBtn.disabled = true;
+      museNotifyBtn.textContent = "Đang báo...";
+      return;
     }
-    if (!anyActive && museCooldownTimer) {
-      clearInterval(museCooldownTimer);
-      museCooldownTimer = null;
+    const remain = getMuseCooldownRemainSec();
+    if (remain > 0) {
+      museNotifyBtn.disabled = true;
+      museNotifyBtn.textContent = `Đã báo (${remain}s)`;
+    } else {
+      museNotifyBtn.disabled = false;
+      museNotifyBtn.textContent = MUSE_BTN_DEFAULT_LABEL;
+      if (museCooldownTimer) {
+        clearInterval(museCooldownTimer);
+        museCooldownTimer = null;
+      }
+      try {
+        localStorage.removeItem(MUSE_COOLDOWN_STORAGE_KEY);
+      } catch (_) {}
     }
   }
 
-  function startMuseCooldown(target, seconds) {
+  function startMuseCooldown(seconds) {
     const sec = Math.max(1, Math.min(600, Math.ceil(Number(seconds) || 60)));
     try {
-      localStorage.setItem(getMuseCooldownKey(target), String(Date.now() + sec * 1000));
+      localStorage.setItem(MUSE_COOLDOWN_STORAGE_KEY, String(Date.now() + sec * 1000));
     } catch (_) {}
-    syncMuseNotifyBtnsUI();
+    syncMuseNotifyBtnUI();
     if (!museCooldownTimer) {
-      museCooldownTimer = setInterval(syncMuseNotifyBtnsUI, 1000);
+      museCooldownTimer = setInterval(syncMuseNotifyBtnUI, 1000);
     }
   }
 
-  if (getMuseCooldownRemainSec("huynh") > 0 || getMuseCooldownRemainSec("nhu") > 0) {
-    syncMuseNotifyBtnsUI();
-    museCooldownTimer = setInterval(syncMuseNotifyBtnsUI, 1000);
+  if (getMuseCooldownRemainSec() > 0) {
+    syncMuseNotifyBtnUI();
+    museCooldownTimer = setInterval(syncMuseNotifyBtnUI, 1000);
+  }
+
+  function closeMuseConfirmModal() {
+    if (museConfirmModal) museConfirmModal.classList.add("hidden");
   }
 
   async function sendMuseWaitingNotify(target) {
-    const cfg = MUSE_TARGETS[target];
-    if (!cfg || !cfg.btn || cfg.sending || getMuseCooldownRemainSec(target) > 0) return;
-    cfg.sending = true;
-    syncMuseNotifyBtnsUI();
+    const targetName = MUSE_TARGET_NAMES[target];
+    if (!targetName || !museNotifyBtn || museSending || getMuseCooldownRemainSec() > 0) return;
+    museSending = true;
+    syncMuseNotifyBtnUI();
     let nextCooldownSec = 0;
     try {
       const res = await fetch("/api/muse-notify", {
@@ -2698,10 +2689,10 @@
       if (res.ok && data && data.ok) {
         if (data.duplicate) {
           nextCooldownSec = Number(data.retryAfterSeconds) || 60;
-          showToast(`Đã báo cho ${cfg.name} rồi, thử lại sau ${nextCooldownSec}s`);
+          showToast(`Đã báo rồi, thử lại sau ${nextCooldownSec}s`);
         } else {
           nextCooldownSec = Number(data.cooldownSeconds) || 60;
-          showToast(`Đã báo phòng đang chờ cho ${cfg.name}`);
+          showToast(`Đã báo phòng đang chờ cho ${targetName}`);
         }
       } else {
         showToast("Chưa báo được, thử lại sau nhé");
@@ -2709,42 +2700,32 @@
     } catch (_) {
       showToast("Chưa báo được, thử lại sau nhé");
     } finally {
-      cfg.sending = false;
+      museSending = false;
       if (nextCooldownSec > 0) {
-        startMuseCooldown(target, nextCooldownSec);
+        startMuseCooldown(nextCooldownSec);
       } else {
-        syncMuseNotifyBtnsUI();
+        syncMuseNotifyBtnUI();
       }
     }
   }
 
-  function openMuseConfirmFor(target) {
-    const cfg = MUSE_TARGETS[target];
-    if (!cfg || !cfg.btn || cfg.sending || cfg.btn.disabled || getMuseCooldownRemainSec(target) > 0) {
-      return;
-    }
-    pendingMuseTarget = target;
-    if (museModalTitle) museModalTitle.textContent = `Báo cho ${cfg.name} qua Mes?`;
-    if (museModalDesc) {
-      museModalDesc.textContent = `Gửi tín hiệu báo phòng đang chờ tới Messenger của ${cfg.name}?`;
-    }
-    if (museConfirmModal) {
-      museConfirmModal.classList.remove("hidden");
-    } else {
-      sendMuseWaitingNotify(target);
-    }
+  if (museNotifyBtn) {
+    museNotifyBtn.addEventListener("click", () => {
+      if (museSending || museNotifyBtn.disabled || getMuseCooldownRemainSec() > 0) return;
+      if (museConfirmModal) museConfirmModal.classList.remove("hidden");
+    });
   }
-
-  function closeMuseConfirmModal() {
-    pendingMuseTarget = null;
-    if (museConfirmModal) museConfirmModal.classList.add("hidden");
+  if (confirmMuseHuynhBtn) {
+    confirmMuseHuynhBtn.addEventListener("click", () => {
+      closeMuseConfirmModal();
+      sendMuseWaitingNotify("huynh");
+    });
   }
-
-  if (museNotifyHuynhBtn) {
-    museNotifyHuynhBtn.addEventListener("click", () => openMuseConfirmFor("huynh"));
-  }
-  if (museNotifyNhuBtn) {
-    museNotifyNhuBtn.addEventListener("click", () => openMuseConfirmFor("nhu"));
+  if (confirmMuseNhuBtn) {
+    confirmMuseNhuBtn.addEventListener("click", () => {
+      closeMuseConfirmModal();
+      sendMuseWaitingNotify("nhu");
+    });
   }
   if (cancelMuseBtn) {
     cancelMuseBtn.addEventListener("click", closeMuseConfirmModal);
@@ -2752,13 +2733,6 @@
   if (museConfirmModal) {
     museConfirmModal.addEventListener("click", (e) => {
       if (e.target === museConfirmModal) closeMuseConfirmModal();
-    });
-  }
-  if (confirmMuseBtn) {
-    confirmMuseBtn.addEventListener("click", () => {
-      const target = pendingMuseTarget;
-      closeMuseConfirmModal();
-      if (target) sendMuseWaitingNotify(target);
     });
   }
 
@@ -6176,8 +6150,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v80 · TURN"
-          : "Sẵn sàng · v80 · STUN";
+          ? "Sẵn sàng · v81 · TURN"
+          : "Sẵn sàng · v81 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

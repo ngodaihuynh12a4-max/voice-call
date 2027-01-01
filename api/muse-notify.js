@@ -189,10 +189,10 @@ module.exports = async function handler(req, res) {
     const room = sanitizeRoom(body.room);
 
     if (env.cooldownSeconds > 0) {
-      const targetFilter = overlappingTargetsQuery(target);
+      // Shared per-room cooldown across huynh / nhu / both
       const checkRes = await sbFetch(
         env,
-        `${TABLE}?room=eq.${encodeURIComponent(room)}${targetFilter}&order=created_at.desc&limit=1&select=id,target,created_at,status`,
+        `${TABLE}?room=eq.${encodeURIComponent(room)}&order=created_at.desc&limit=1&select=id,target,created_at,status`,
         { method: "GET" }
       );
       if (!checkRes.ok) {
