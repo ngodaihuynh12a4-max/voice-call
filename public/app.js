@@ -6053,8 +6053,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v75 · TURN"
-          : "Sẵn sàng · v75 · STUN";
+          ? "Sẵn sàng · v76 · TURN"
+          : "Sẵn sàng · v76 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
