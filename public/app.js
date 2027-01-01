@@ -31,6 +31,8 @@
   const unlockAudioBtn = $("unlock-audio-btn");
   const resumeMicBtn = $("resume-mic-btn");
   const museNotifyBtn = $("muse-notify-btn");
+  const museBellSvg = $("muse-bell-svg");
+  const museCooldownLabel = $("muse-cooldown-label");
   const museConfirmModal = $("muse-confirm-modal");
   const confirmMuseHuynhBtn = $("confirm-muse-huynh-btn");
   const confirmMuseNhuBtn = $("confirm-muse-nhu-btn");
@@ -2633,16 +2635,30 @@
     if (!museNotifyBtn) return;
     if (museSending) {
       museNotifyBtn.disabled = true;
-      museNotifyBtn.textContent = "Đang báo...";
+      if (museBellSvg) museBellSvg.classList.add("hidden");
+      if (museCooldownLabel) {
+        museCooldownLabel.textContent = "…";
+        museCooldownLabel.classList.remove("hidden");
+      }
       return;
     }
     const remain = getMuseCooldownRemainSec();
     if (remain > 0) {
       museNotifyBtn.disabled = true;
-      museNotifyBtn.textContent = `Đã báo (${remain}s)`;
+      museNotifyBtn.title = `Đợi ${remain}s`;
+      if (museBellSvg) museBellSvg.classList.add("hidden");
+      if (museCooldownLabel) {
+        museCooldownLabel.textContent = `${remain}`;
+        museCooldownLabel.classList.remove("hidden");
+      }
     } else {
       museNotifyBtn.disabled = false;
-      museNotifyBtn.textContent = MUSE_BTN_DEFAULT_LABEL;
+      museNotifyBtn.title = "Gửi thông báo";
+      if (museBellSvg) museBellSvg.classList.remove("hidden");
+      if (museCooldownLabel) {
+        museCooldownLabel.textContent = "";
+        museCooldownLabel.classList.add("hidden");
+      }
       if (museCooldownTimer) {
         clearInterval(museCooldownTimer);
         museCooldownTimer = null;
@@ -6150,8 +6166,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v81 · TURN"
-          : "Sẵn sàng · v81 · STUN";
+          ? "Sẵn sàng · v82 · TURN"
+          : "Sẵn sàng · v82 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {

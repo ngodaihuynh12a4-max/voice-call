@@ -11,8 +11,8 @@
   <title>Workspace</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
-  <link rel="manifest" href="/manifest.json?v=81" />
-  <link rel="stylesheet" href="/ios.css?v=81" />
+  <link rel="manifest" href="/manifest.json?v=82" />
+  <link rel="stylesheet" href="/ios.css?v=82" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -137,6 +137,14 @@
         </div>
 
         <div class="ws-actions">
+          <button id="muse-notify-btn" type="button" class="ws-icon-btn" aria-label="Gửi thông báo" title="Gửi thông báo">
+            <svg id="muse-bell-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span id="muse-cooldown-label" class="ws-cooldown-num hidden"></span>
+          </button>
+
           <button id="mute-btn" type="button" class="ws-icon-btn" aria-pressed="false" aria-label="Micro" title="Micro">
             <span id="mute-icon"></span>
           </button>
@@ -163,9 +171,6 @@
 
       <!-- Thanh nhắc siêu gọn (chỉ hiện khi trình duyệt cần 1 chạm để mở mic/âm thanh) -->
       <div id="ws-inline-prompts" class="ws-inline-prompts">
-        <button id="muse-notify-btn" type="button" class="ws-prompt-pill">
-          Báo phòng đang chờ
-        </button>
         <button id="resume-mic-btn" type="button" class="ws-prompt-pill hidden">
           Chạm để kích hoạt micro
         </button>
@@ -432,6 +437,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=81"></script>
+  <script src="/app.js?v=82"></script>
 </body>
 </html>

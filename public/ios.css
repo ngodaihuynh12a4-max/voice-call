@@ -932,6 +932,18 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   opacity: 0.32;
 }
 
+.ws-icon-btn:disabled {
+  opacity: 0.48;
+  pointer-events: none;
+}
+
+.ws-cooldown-num {
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
 .ws-mask-pill {
   height: 34px;
   padding: 0 12px;
