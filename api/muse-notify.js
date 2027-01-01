@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const TABLE = "muse_events";
 const DEFAULT_COOLDOWN_SECONDS = 60;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VALID_TARGETS = new Set(["huynh", "nhu", "both"]);
 
 function getEnv() {
   const supabaseUrl = (
@@ -71,6 +72,21 @@ function sanitizeRoom(raw) {
   return cleaned || "main";
 }
 
+function parseTarget(raw) {
+  if (raw === undefined || raw === null) return { ok: true, target: "both" };
+  if (typeof raw !== "string") return { ok: false, target: "" };
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return { ok: true, target: "both" };
+  if (!VALID_TARGETS.has(cleaned)) return { ok: false, target: "" };
+  return { ok: true, target: cleaned };
+}
+
+function overlappingTargetsQuery(target) {
+  if (target === "huynh") return "&target=in.(huynh,both)";
+  if (target === "nhu") return "&target=in.(nhu,both)";
+  return "";
+}
+
 async function sbFetch(env, path, options = {}) {
   const url = `${env.supabaseUrl}/rest/v1/${path}`;
   const headers = Object.assign(
@@ -106,7 +122,7 @@ module.exports = async function handler(req, res) {
     if (req.method === "GET") {
       const r = await sbFetch(
         env,
-        `${TABLE}?status=eq.pending&order=created_at.asc&limit=10&select=id,type,room,created_at`,
+        `${TABLE}?status=eq.pending&order=created_at.asc&limit=10&select=id,type,room,target,created_at`,
         { method: "GET" }
       );
       if (!r.ok) {
@@ -139,7 +155,7 @@ module.exports = async function handler(req, res) {
 
       const r = await sbFetch(
         env,
-        `${TABLE}?id=eq.${encodeURIComponent(eventId)}&status=eq.pending&select=id,type,room,status,created_at,sent_at`,
+        `${TABLE}?id=eq.${encodeURIComponent(eventId)}&status=eq.pending&select=id,type,room,target,status,created_at,sent_at`,
         {
           method: "PATCH",
           headers: { Prefer: "return=representation" },
@@ -164,12 +180,19 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({ ok: true, event: updated[0] });
     }
 
-    // Default POST: enqueue room_waiting notification (with per-room cooldown anti-spam)
+    // Default POST: enqueue room_waiting notification (with per-room + overlapping-target cooldown)
+    const parsedTarget = parseTarget(body.target);
+    if (!parsedTarget.ok) {
+      return res.status(400).json({ ok: false, error: "target không hợp lệ" });
+    }
+    const target = parsedTarget.target;
     const room = sanitizeRoom(body.room);
+
     if (env.cooldownSeconds > 0) {
+      const targetFilter = overlappingTargetsQuery(target);
       const checkRes = await sbFetch(
         env,
-        `${TABLE}?room=eq.${encodeURIComponent(room)}&order=created_at.desc&limit=1&select=id,created_at,status`,
+        `${TABLE}?room=eq.${encodeURIComponent(room)}${targetFilter}&order=created_at.desc&limit=1&select=id,target,created_at,status`,
         { method: "GET" }
       );
       if (!checkRes.ok) {
@@ -200,13 +223,14 @@ module.exports = async function handler(req, res) {
 
     const insertRes = await sbFetch(
       env,
-      `${TABLE}?select=id,type,room,status,created_at,sent_at`,
+      `${TABLE}?select=id,type,room,target,status,created_at,sent_at`,
       {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({
           type: "room_waiting",
           room,
+          target,
           status: "pending",
         }),
       }
@@ -224,6 +248,7 @@ module.exports = async function handler(req, res) {
     return res.status(201).json({
       ok: true,
       duplicate: false,
+      cooldownSeconds: env.cooldownSeconds,
       event,
     });
   } catch (err) {

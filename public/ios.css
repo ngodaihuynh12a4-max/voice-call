@@ -976,6 +976,13 @@ body.mobile-chat-normal .chat-screen:not(.is-ai-mask) .chat-composer {
   display: none;
 }
 
+.ws-muse-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .ws-prompt-pill {
   margin-top: 8px;
   align-self: center;

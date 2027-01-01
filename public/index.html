@@ -11,8 +11,8 @@
   <title>Workspace</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
-  <link rel="manifest" href="/manifest.json?v=79" />
-  <link rel="stylesheet" href="/ios.css?v=79" />
+  <link rel="manifest" href="/manifest.json?v=80" />
+  <link rel="stylesheet" href="/ios.css?v=80" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -163,9 +163,14 @@
 
       <!-- Thanh nhắc siêu gọn (chỉ hiện khi trình duyệt cần 1 chạm để mở mic/âm thanh) -->
       <div id="ws-inline-prompts" class="ws-inline-prompts">
-        <button id="muse-notify-btn" type="button" class="ws-prompt-pill">
-          Báo phòng đang chờ
-        </button>
+        <div class="ws-muse-row">
+          <button id="muse-notify-huynh-btn" type="button" class="ws-prompt-pill">
+            Báo Huynh
+          </button>
+          <button id="muse-notify-nhu-btn" type="button" class="ws-prompt-pill">
+            Báo Như
+          </button>
+        </div>
         <button id="resume-mic-btn" type="button" class="ws-prompt-pill hidden">
           Chạm để kích hoạt micro
         </button>
@@ -431,6 +436,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=79"></script>
+  <script src="/app.js?v=80"></script>
 </body>
 </html>
