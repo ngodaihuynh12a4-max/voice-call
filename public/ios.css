@@ -1754,6 +1754,53 @@ body.theme-pink .c-msg.is-me:not(.is-recalled) {
   cursor: pointer;
 }
 
+.g-reply-quote {
+  margin-bottom: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border-left: 2.5px solid #8e918f;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.g-reply-quote-name {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #c4c7c5;
+  margin-bottom: 1px;
+}
+
+.g-reply-quote-text {
+  font-size: 0.76rem;
+  color: #9aa0a6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 230px;
+}
+
+.g-revealed-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.69rem;
+  line-height: 1.25;
+  color: #8e918f;
+}
+
+.g-revealed-meta {
+  white-space: nowrap;
+}
+
+.g-revealed-react {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f3f4;
+  font-size: 0.74rem;
+}
+
 .g-ai-p {
   margin: 0 0 12px;
   width: fit-content;

@@ -3900,6 +3900,77 @@
     });
   }
 
+  function appendMaskRevealedDetails(container, msg) {
+    if (msg.recalled) {
+      const recEl = document.createElement(msg.isMe ? "div" : "p");
+      if (!msg.isMe) recEl.className = "g-ai-p";
+      recEl.textContent = "Tin nhắn đã được thu hồi";
+      recEl.style.opacity = "0.6";
+      container.appendChild(recEl);
+      return;
+    }
+    if (msg.replyTo && (msg.replyTo.preview || msg.replyTo.senderName)) {
+      const quote = document.createElement("div");
+      quote.className = "g-reply-quote";
+      const qName = document.createElement("div");
+      qName.className = "g-reply-quote-name";
+      qName.textContent = `↩ ${msg.replyTo.senderName || "Thành viên"}`;
+      const qText = document.createElement("div");
+      qText.className = "g-reply-quote-text";
+      qText.textContent = msg.replyTo.preview || "Tin nhắn";
+      quote.append(qName, qText);
+      container.appendChild(quote);
+    }
+    if (msg.realText) {
+      const textEl = document.createElement(msg.isMe ? "div" : "p");
+      if (!msg.isMe) textEl.className = "g-ai-p";
+      appendRichText(textEl, msg.realText);
+      container.appendChild(textEl);
+    }
+    if (msg.imageUrl) {
+      const img = document.createElement("img");
+      img.className = "chat-img-thumb";
+      img.decoding = "async";
+      img.src = msg.imageUrl;
+      img.alt = msg.isMe ? "Ảnh đã gửi" : "Ảnh nhận được";
+      img.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openImageLightbox(msg.imageUrl);
+      });
+      container.appendChild(img);
+    } else if (msg.pendingImage) {
+      const pending = document.createElement("div");
+      pending.className = "chat-img-pending";
+      pending.textContent = "Đang tải lại ảnh...";
+      container.appendChild(pending);
+    }
+
+    const metaParts = [];
+    if (msg.timeStr) metaParts.push(msg.timeStr);
+    if (msg.edited) metaParts.push("Đã chỉnh sửa");
+    if (msg.isMe && msg.seen) metaParts.push("Đã xem");
+    const reactValues = msg.reactions ? Object.values(msg.reactions).filter(Boolean) : [];
+    if (metaParts.length > 0 || reactValues.length > 0) {
+      const foot = document.createElement("div");
+      foot.className = "g-revealed-foot";
+      const metaEl = document.createElement("span");
+      metaEl.className = "g-revealed-meta";
+      metaEl.textContent = metaParts.join(" · ");
+      foot.appendChild(metaEl);
+      if (reactValues.length > 0) {
+        const unique = Array.from(new Set(reactValues));
+        const reactEl = document.createElement("span");
+        reactEl.className = "g-revealed-react";
+        reactEl.textContent =
+          reactValues.length > 1 && unique.length === 1
+            ? `${unique[0]} ${reactValues.length}`
+            : unique.join("");
+        foot.appendChild(reactEl);
+      }
+      container.appendChild(foot);
+    }
+  }
+
   function buildChatMessageNode(msg, animate = false) {
     if (chatMaskOn) {
       const turn = document.createElement("div");
@@ -3910,34 +3981,7 @@
         const pill = document.createElement("div");
         pill.className = "g-prompt-pill";
         if (msg.revealed) {
-          if (msg.recalled) {
-            const txt = document.createElement("div");
-            txt.textContent = "Tin nhắn đã được thu hồi";
-            txt.style.opacity = "0.6";
-            pill.appendChild(txt);
-          } else {
-            if (msg.realText) {
-              const txt = document.createElement("div");
-              txt.textContent = msg.realText;
-              pill.appendChild(txt);
-            }
-            if (msg.imageUrl) {
-              const img = document.createElement("img");
-              img.className = "chat-img-thumb";
-              img.src = msg.imageUrl;
-              img.alt = "Ảnh đã gửi";
-              img.addEventListener("click", (e) => {
-                e.stopPropagation();
-                openImageLightbox(msg.imageUrl);
-              });
-              pill.appendChild(img);
-            } else if (msg.pendingImage) {
-              const pending = document.createElement("div");
-              pending.className = "chat-img-pending";
-              pending.textContent = "Đang tải lại ảnh...";
-              pill.appendChild(pending);
-            }
-          }
+          appendMaskRevealedDetails(pill, msg);
         } else {
           pill.textContent = msg.fakeText;
         }
@@ -3951,36 +3995,7 @@
         const block = document.createElement("div");
         block.className = "g-ai-block";
         if (msg.revealed) {
-          if (msg.recalled) {
-            const p = document.createElement("p");
-            p.className = "g-ai-p";
-            p.textContent = "Tin nhắn đã được thu hồi";
-            p.style.opacity = "0.6";
-            block.appendChild(p);
-          } else {
-            if (msg.realText) {
-              const p = document.createElement("p");
-              p.className = "g-ai-p";
-              p.textContent = msg.realText;
-              block.appendChild(p);
-            }
-            if (msg.imageUrl) {
-              const img = document.createElement("img");
-              img.className = "chat-img-thumb";
-              img.src = msg.imageUrl;
-              img.alt = "Ảnh nhận được";
-              img.addEventListener("click", (e) => {
-                e.stopPropagation();
-                openImageLightbox(msg.imageUrl);
-              });
-              block.appendChild(img);
-            } else if (msg.pendingImage) {
-              const pending = document.createElement("div");
-              pending.className = "chat-img-pending";
-              pending.textContent = "Đang tải lại ảnh...";
-              block.appendChild(pending);
-            }
-          }
+          appendMaskRevealedDetails(block, msg);
         } else {
           const tpl = msg.fakeText;
           if (tpl && typeof tpl === "object") {
@@ -6006,8 +6021,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v73 · TURN"
-          : "Sẵn sàng · v73 · STUN";
+          ? "Sẵn sàng · v74 · TURN"
+          : "Sẵn sàng · v74 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
