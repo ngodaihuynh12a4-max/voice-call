@@ -11,8 +11,8 @@
   <title>Workspace</title>
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
-  <link rel="manifest" href="/manifest.json?v=76" />
-  <link rel="stylesheet" href="/ios.css?v=76" />
+  <link rel="manifest" href="/manifest.json?v=77" />
+  <link rel="stylesheet" href="/ios.css?v=77" />
 </head>
 <body>
   <!-- Nút ẩn bật/tắt nhanh chế độ AI Mask ở góc trên cùng bên trái -->
@@ -320,6 +320,22 @@
       </div>
     </div>
 
+    <!-- iOS Alert Dialog xác nhận gửi thông báo sang Muse (chống bấm nhầm/spam) -->
+    <div id="muse-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="muse-modal-title">
+      <div class="ios-alert">
+        <div class="ios-alert-body">
+          <h2 id="muse-modal-title">Gửi thông báo qua Muse?</h2>
+          <p id="muse-modal-desc">
+            Gửi tín hiệu báo phòng đang chờ tới Messenger (tối đa 1 lần mỗi phút).
+          </p>
+        </div>
+        <div class="ios-alert-actions">
+          <button id="cancel-muse-btn" type="button" class="ios-alert-btn">Huỷ</button>
+          <button id="confirm-muse-btn" type="button" class="ios-alert-btn">Gửi</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Màn hình che AI Training (tĩnh hoàn toàn, 0 hiệu ứng, siêu tiết kiệm pin OLED) -->
     <section id="privacy-mask" class="privacy-mask hidden" aria-label="AI Acoustic Training">
       <div class="mask-hero">
@@ -415,6 +431,6 @@
   </main>
 
   <script src="/mask-data.js?v=55"></script>
-  <script src="/app.js?v=76"></script>
+  <script src="/app.js?v=77"></script>
 </body>
 </html>

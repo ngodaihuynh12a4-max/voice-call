@@ -31,6 +31,9 @@
   const unlockAudioBtn = $("unlock-audio-btn");
   const resumeMicBtn = $("resume-mic-btn");
   const museNotifyBtn = $("muse-notify-btn");
+  const museConfirmModal = $("muse-confirm-modal");
+  const cancelMuseBtn = $("cancel-muse-btn");
+  const confirmMuseBtn = $("confirm-muse-btn");
   const scrollBottomBtn = $("scroll-bottom-btn");
   const muteBtn = $("mute-btn");
   const muteIcon = $("mute-icon");
@@ -2609,34 +2612,59 @@
     });
   }
 
-  if (museNotifyBtn) {
-    museNotifyBtn.addEventListener("click", async () => {
-      if (museNotifyBtn.disabled) return;
-      const defaultLabel = "Báo phòng đang chờ";
-      museNotifyBtn.disabled = true;
-      museNotifyBtn.textContent = "Đang báo...";
-      try {
-        const res = await fetch("/api/muse-notify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ room: roomId || DEFAULT_ROOM_ID }),
-        });
-        const data = await res.json().catch(() => null);
-        if (res.ok && data && data.ok) {
-          if (data.duplicate) {
-            showToast("Đã báo rồi, Muse đang xử lý");
-          } else {
-            showToast("Đã báo phòng đang chờ cho Muse");
-          }
+  async function sendMuseWaitingNotify() {
+    if (!museNotifyBtn || museNotifyBtn.disabled) return;
+    const defaultLabel = "Báo phòng đang chờ";
+    museNotifyBtn.disabled = true;
+    museNotifyBtn.textContent = "Đang báo...";
+    try {
+      const res = await fetch("/api/muse-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room: roomId || DEFAULT_ROOM_ID }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.ok) {
+        if (data.duplicate) {
+          showToast("Đã báo rồi, Muse đang xử lý");
         } else {
-          showToast("Chưa báo được, thử lại sau nhé");
+          showToast("Đã báo phòng đang chờ cho Muse");
         }
-      } catch (_) {
+      } else {
         showToast("Chưa báo được, thử lại sau nhé");
-      } finally {
-        museNotifyBtn.disabled = false;
-        museNotifyBtn.textContent = defaultLabel;
       }
+    } catch (_) {
+      showToast("Chưa báo được, thử lại sau nhé");
+    } finally {
+      museNotifyBtn.disabled = false;
+      museNotifyBtn.textContent = defaultLabel;
+    }
+  }
+
+  if (museNotifyBtn) {
+    museNotifyBtn.addEventListener("click", () => {
+      if (museNotifyBtn.disabled) return;
+      if (museConfirmModal) {
+        museConfirmModal.classList.remove("hidden");
+      } else {
+        sendMuseWaitingNotify();
+      }
+    });
+  }
+  if (cancelMuseBtn) {
+    cancelMuseBtn.addEventListener("click", () => {
+      if (museConfirmModal) museConfirmModal.classList.add("hidden");
+    });
+  }
+  if (museConfirmModal) {
+    museConfirmModal.addEventListener("click", (e) => {
+      if (e.target === museConfirmModal) museConfirmModal.classList.add("hidden");
+    });
+  }
+  if (confirmMuseBtn) {
+    confirmMuseBtn.addEventListener("click", () => {
+      if (museConfirmModal) museConfirmModal.classList.add("hidden");
+      sendMuseWaitingNotify();
     });
   }
 
@@ -5122,6 +5150,7 @@
       closeMsgActionModal();
       clearReplyTarget();
       clearEditTarget(true);
+      if (museConfirmModal) museConfirmModal.classList.add("hidden");
     }
     clearAllChatTimers();
     if (chatView) chatView.classList.toggle("is-ai-mask", chatMaskOn);
@@ -6053,8 +6082,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v76 · TURN"
-          : "Sẵn sàng · v76 · STUN";
+          ? "Sẵn sàng · v77 · TURN"
+          : "Sẵn sàng · v77 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
