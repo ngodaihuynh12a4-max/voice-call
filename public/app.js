@@ -2626,9 +2626,9 @@
       const data = await res.json().catch(() => null);
       if (res.ok && data && data.ok) {
         if (data.duplicate) {
-          showToast("Đã báo rồi, Muse đang xử lý");
+          showToast("Đã báo rồi, đang xử lý");
         } else {
-          showToast("Đã báo phòng đang chờ cho Muse");
+          showToast("Đã gửi thông báo qua Mes");
         }
       } else {
         showToast("Chưa báo được, thử lại sau nhé");
@@ -6082,8 +6082,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v77 · TURN"
-          : "Sẵn sàng · v77 · STUN";
+          ? "Sẵn sàng · v78 · TURN"
+          : "Sẵn sàng · v78 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
