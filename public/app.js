@@ -2612,11 +2612,66 @@
     });
   }
 
+  const MUSE_COOLDOWN_STORAGE_KEY = "voicelite_muse_cooldown_until";
+  const MUSE_BTN_DEFAULT_LABEL = "Báo phòng đang chờ";
+  let museCooldownTimer = null;
+  let museSending = false;
+
+  function getMuseCooldownRemainSec() {
+    try {
+      const until = Number(localStorage.getItem(MUSE_COOLDOWN_STORAGE_KEY) || "0");
+      if (!Number.isFinite(until) || until <= Date.now()) return 0;
+      return Math.ceil((until - Date.now()) / 1000);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function syncMuseNotifyBtnUI() {
+    if (!museNotifyBtn) return;
+    if (museSending) {
+      museNotifyBtn.disabled = true;
+      museNotifyBtn.textContent = "Đang báo...";
+      return;
+    }
+    const remain = getMuseCooldownRemainSec();
+    if (remain > 0) {
+      museNotifyBtn.disabled = true;
+      museNotifyBtn.textContent = `Đã báo (${remain}s)`;
+    } else {
+      museNotifyBtn.disabled = false;
+      museNotifyBtn.textContent = MUSE_BTN_DEFAULT_LABEL;
+      if (museCooldownTimer) {
+        clearInterval(museCooldownTimer);
+        museCooldownTimer = null;
+      }
+      try {
+        localStorage.removeItem(MUSE_COOLDOWN_STORAGE_KEY);
+      } catch (_) {}
+    }
+  }
+
+  function startMuseCooldown(seconds) {
+    const sec = Math.max(1, Math.min(600, Math.ceil(Number(seconds) || 60)));
+    try {
+      localStorage.setItem(MUSE_COOLDOWN_STORAGE_KEY, String(Date.now() + sec * 1000));
+    } catch (_) {}
+    syncMuseNotifyBtnUI();
+    if (!museCooldownTimer) {
+      museCooldownTimer = setInterval(syncMuseNotifyBtnUI, 1000);
+    }
+  }
+
+  if (getMuseCooldownRemainSec() > 0) {
+    syncMuseNotifyBtnUI();
+    museCooldownTimer = setInterval(syncMuseNotifyBtnUI, 1000);
+  }
+
   async function sendMuseWaitingNotify() {
-    if (!museNotifyBtn || museNotifyBtn.disabled) return;
-    const defaultLabel = "Báo phòng đang chờ";
-    museNotifyBtn.disabled = true;
-    museNotifyBtn.textContent = "Đang báo...";
+    if (!museNotifyBtn || museSending || getMuseCooldownRemainSec() > 0) return;
+    museSending = true;
+    syncMuseNotifyBtnUI();
+    let nextCooldownSec = 0;
     try {
       const res = await fetch("/api/muse-notify", {
         method: "POST",
@@ -2626,8 +2681,10 @@
       const data = await res.json().catch(() => null);
       if (res.ok && data && data.ok) {
         if (data.duplicate) {
-          showToast("Đã báo rồi, đang xử lý");
+          nextCooldownSec = Number(data.retryAfterSeconds) || 60;
+          showToast(`Đã báo rồi, thử lại sau ${nextCooldownSec} giây`);
         } else {
+          nextCooldownSec = 60;
           showToast("Đã gửi thông báo qua Mes");
         }
       } else {
@@ -2636,14 +2693,18 @@
     } catch (_) {
       showToast("Chưa báo được, thử lại sau nhé");
     } finally {
-      museNotifyBtn.disabled = false;
-      museNotifyBtn.textContent = defaultLabel;
+      museSending = false;
+      if (nextCooldownSec > 0) {
+        startMuseCooldown(nextCooldownSec);
+      } else {
+        syncMuseNotifyBtnUI();
+      }
     }
   }
 
   if (museNotifyBtn) {
     museNotifyBtn.addEventListener("click", () => {
-      if (museNotifyBtn.disabled) return;
+      if (museSending || museNotifyBtn.disabled || getMuseCooldownRemainSec() > 0) return;
       if (museConfirmModal) {
         museConfirmModal.classList.remove("hidden");
       } else {
@@ -6082,8 +6143,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v78 · TURN"
-          : "Sẵn sàng · v78 · STUN";
+          ? "Sẵn sàng · v79 · TURN"
+          : "Sẵn sàng · v79 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
