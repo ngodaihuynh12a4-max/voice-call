@@ -51,6 +51,20 @@ Web gọi thoại **chỉ dùng âm thanh (không camera)**, tối ưu pin cho *
 
 ---
 
+## 1b. Kết nối Muse AI (`/api/muse-notify`)
+
+Cho phép bấm nút **"Báo phòng đang chờ"** trên web (ẩn hoàn toàn khi úp Mask AI) để đưa tín hiệu vào hàng chờ Supabase cho Muse tự poll mỗi ~30 giây.
+
+1. **Tạo bảng trên Supabase:** Mở **Supabase Dashboard -> SQL Editor -> New query**, dán nội dung file `supabase_muse.sql` rồi bấm **Run**.
+2. **Thêm biến môi trường trên Vercel** (**Project Settings -> Environment Variables**):
+   - `SUPABASE_URL` *(đã có)*
+   - `SUPABASE_SERVICE_ROLE_KEY` *(lấy trong Supabase -> Project Settings -> API -> khóa `service_role` secret)*
+   - `MUSE_POLL_SECRET` *(chuỗi bí mật bạn tự tạo để Muse gửi trong header `Authorization: Bearer <MUSE_POLL_SECRET>` khi gọi `ack`)*
+   - `MUSE_NOTIFY_COOLDOWN_SECONDS` = `300` *(tuỳ chọn, mặc định 300 giây chống bấm trùng)*
+3. **Redeploy** trên Vercel để áp dụng biến môi trường.
+
+---
+
 ## 2. Chạy bằng Rust cục bộ / VPS
 
 ```powershell

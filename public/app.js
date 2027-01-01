@@ -30,6 +30,7 @@
   const callStatusText = $("call-status-text");
   const unlockAudioBtn = $("unlock-audio-btn");
   const resumeMicBtn = $("resume-mic-btn");
+  const museNotifyBtn = $("muse-notify-btn");
   const scrollBottomBtn = $("scroll-bottom-btn");
   const muteBtn = $("mute-btn");
   const muteIcon = $("mute-icon");
@@ -2605,6 +2606,37 @@
         localStorage.setItem("voicelite_name", clean);
       } catch (_) {}
       showToast("Đã cập nhật tên hiển thị");
+    });
+  }
+
+  if (museNotifyBtn) {
+    museNotifyBtn.addEventListener("click", async () => {
+      if (museNotifyBtn.disabled) return;
+      const defaultLabel = "Báo phòng đang chờ";
+      museNotifyBtn.disabled = true;
+      museNotifyBtn.textContent = "Đang báo...";
+      try {
+        const res = await fetch("/api/muse-notify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ room: roomId || DEFAULT_ROOM_ID }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok) {
+          if (data.duplicate) {
+            showToast("Đã báo rồi, Muse đang xử lý");
+          } else {
+            showToast("Đã báo phòng đang chờ cho Muse");
+          }
+        } else {
+          showToast("Chưa báo được, thử lại sau nhé");
+        }
+      } catch (_) {
+        showToast("Chưa báo được, thử lại sau nhé");
+      } finally {
+        museNotifyBtn.disabled = false;
+        museNotifyBtn.textContent = defaultLabel;
+      }
     });
   }
 
@@ -6021,8 +6053,8 @@
       if (backendDot) backendDot.className = "status-dot-sm ok";
       if (backendBadge) {
         backendBadge.textContent = appConfig.hasTurn
-          ? "Sẵn sàng · v74 · TURN"
-          : "Sẵn sàng · v74 · STUN";
+          ? "Sẵn sàng · v75 · TURN"
+          : "Sẵn sàng · v75 · STUN";
       }
       joinRoom();
     } else if (appConfig.mode === "unconfigured") {
